@@ -4,20 +4,14 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import type { GenerationState } from "@/lib/jobs";
 import {
-  SELECTABLE_GENERATORS,
-  GENERATOR_LABEL,
+  FIDELITY_LABEL,
   isSelectableGenerator,
+  type EngineInfo,
+  type SelectableGenerator,
 } from "@/lib/generator/names";
-import CopyShareLink from "@/components/CopyShareLink";
 
 const POLL_MS = 2000;
 const ACTIVE = new Set(["QUEUED", "PROCESSING"]);
-
-const ENGINE_HINT: Record<string, string> = {
-  mock: "Returns a bundled sample, not a reconstruction of your upload.",
-  meshy: "Generates a mesh from up to 4 photos — fast, best for single objects.",
-  kiri: "Reconstructs from a walkthrough video or 20+ photos — slower, measured.",
-};
 
 function Spinner() {
   return (
@@ -29,32 +23,31 @@ export default function GeneratePanel({
   sceneId,
   initialState,
   assetCount,
-  shareUrl,
   generator,
   defaultGenerator,
+  engines,
 }: {
   sceneId: string;
   initialState: GenerationState;
   assetCount: number;
-  /** Existing share link, if the scene already has one. */
-  shareUrl: string | null;
   /** Engine already chosen for this scene, or null. */
   generator: string | null;
   /** `GENERATOR` env value — used when the scene hasn't chosen one. */
   defaultGenerator: string;
+  engines: EngineInfo[];
 }) {
   const router = useRouter();
   const [state, setState] = useState<GenerationState>(initialState);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [engine, setEngine] = useState(
-    isSelectableGenerator(generator)
-      ? generator
-      : isSelectableGenerator(defaultGenerator)
-        ? defaultGenerator
-        : "mock",
+  const fallback: SelectableGenerator = isSelectableGenerator(defaultGenerator)
+    ? defaultGenerator
+    : "mock";
+  const [engine, setEngine] = useState<SelectableGenerator>(
+    isSelectableGenerator(generator) ? generator : fallback,
   );
   const timer = useRef<ReturnType<typeof setInterval> | null>(null);
+  const selected = engines.find((e) => e.id === engine) ?? engines[0];
 
   const stopPolling = useCallback(() => {
     if (timer.current) {
@@ -114,23 +107,35 @@ export default function GeneratePanel({
     "rounded-md bg-neutral-900 px-4 py-2 text-sm font-medium text-white hover:bg-neutral-700 disabled:cursor-not-allowed disabled:opacity-40 dark:bg-white dark:text-neutral-900 dark:hover:bg-neutral-200";
 
   const picker = (
-    <label className="block text-xs text-neutral-500">
-      Engine
-      <select
-        value={engine}
-        onChange={(e) => {
-          if (isSelectableGenerator(e.target.value)) setEngine(e.target.value);
-        }}
-        disabled={busy}
-        className="mt-1 block w-full max-w-xs rounded-md border border-neutral-300 bg-white px-2 py-1.5 text-sm text-neutral-900 disabled:opacity-40 dark:border-neutral-700 dark:bg-neutral-900 dark:text-neutral-100"
-      >
-        {SELECTABLE_GENERATORS.map((g) => (
-          <option key={g} value={g}>
-            {GENERATOR_LABEL[g] + (g === defaultGenerator ? " · default" : "")}
-          </option>
-        ))}
-      </select>
-    </label>
+    <div className="space-y-2">
+      <label className="block text-xs text-neutral-500">
+        Engine
+        <select
+          value={engine}
+          onChange={(e) => {
+            if (isSelectableGenerator(e.target.value)) setEngine(e.target.value);
+          }}
+          disabled={busy}
+          className="mt-1 block w-full max-w-md rounded-md border border-neutral-300 bg-white px-2 py-1.5 text-sm text-neutral-900 disabled:opacity-40 dark:border-neutral-700 dark:bg-neutral-900 dark:text-neutral-100"
+        >
+          {engines.map((g) => (
+            <option key={g.id} value={g.id}>
+              {g.label +
+                (g.id === defaultGenerator ? " · default" : "") +
+                (g.configured ? "" : ` · needs ${g.requires}`)}
+            </option>
+          ))}
+        </select>
+      </label>
+      {selected ? (
+        <p className="text-xs text-neutral-500">
+          {FIDELITY_LABEL[selected.fidelity]}
+          {selected.configured
+            ? ""
+            : ` — set ${selected.requires} on the worker to enable this engine.`}
+        </p>
+      ) : null}
+    </div>
   );
 
   if (state.status === "DRAFT") {
@@ -148,7 +153,7 @@ export default function GeneratePanel({
         <p className="mt-2 text-xs text-neutral-400">
           {assetCount === 0
             ? "Add at least one file to enable generation."
-            : (ENGINE_HINT[engine] ?? "")}
+            : (selected?.hint ?? "")}
         </p>
         {error ? <Err>{error}</Err> : null}
       </Wrap>
@@ -185,8 +190,12 @@ export default function GeneratePanel({
         <ul className="mt-3 space-y-2">
           {state.outputs.map((o) => (
             <li key={o.id} className="flex items-center gap-3 text-sm">
-              <span className="w-14 shrink-0 text-xs uppercase tracking-wide text-neutral-400">
-                {o.format}
+              <span className="w-28 shrink-0 text-xs uppercase tracking-wide text-neutral-400">
+                {o.format}{" "}
+                {new Date(o.createdAt).toLocaleTimeString([], {
+                  hour: "2-digit",
+                  minute: "2-digit",
+                })}
               </span>
               <a
                 href={`/api/scenes/${sceneId}/outputs/${o.id}`}
@@ -197,11 +206,22 @@ export default function GeneratePanel({
             </li>
           ))}
         </ul>
-        <div className="mt-4 flex flex-wrap items-center gap-3">
-          <CopyShareLink sceneId={sceneId} initialUrl={shareUrl} />
-          <span className="text-xs text-neutral-400">
-            Send this to a buyer — they can look around it without an account.
-          </span>
+        <div className="mt-6 border-t border-neutral-200 pt-4 dark:border-neutral-800">
+          <p className="text-sm font-medium">Run another engine</p>
+          <p className="mt-1 text-xs text-neutral-500">
+            Keeps the current model so you can compare results on the same
+            capture.
+          </p>
+          <div className="mt-3">{picker}</div>
+          <button
+            type="button"
+            onClick={generate}
+            disabled={busy}
+            className={`${btn} mt-3`}
+          >
+            {busy ? "Starting…" : "Generate with this engine"}
+          </button>
+          {error ? <Err>{error}</Err> : null}
         </div>
       </Wrap>
     );

@@ -126,6 +126,9 @@ export class MeshyGenerator implements Generator3D {
         storageKey: key,
         meta: {
           generator: "meshy",
+          fidelity: "generative",
+          preview: true,
+          note: "AI-generated preview — may differ from the actual item",
           meshyTaskId: taskId,
           aiModel: env.MESHY_AI_MODEL,
           textureResolution: env.MESHY_TEXTURE_RESOLUTION,

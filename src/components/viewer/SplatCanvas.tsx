@@ -18,9 +18,10 @@ export default function SplatCanvas({
   onError,
   resetSignal,
   interactive = true,
+  navigation = "orbit",
 }: {
   url: string;
-  /** Spark's own format tag ("spz", "splat", "pcsogszip"). */
+  /** Spark's own format tag ("spz", "splat", "pcsogszip", "ply"). */
   fileType?: string;
   sizeBytes: number | null;
   onProgress: (fraction: number) => void;
@@ -29,6 +30,7 @@ export default function SplatCanvas({
   resetSignal: number;
   /** Off for passive thumbnails — no orbit/pan/zoom, no page-scroll capture. */
   interactive?: boolean;
+  navigation?: "orbit" | "walk";
 }) {
   const containerRef = useRef<HTMLDivElement>(null);
   const stageRef = useRef<Stage | null>(null);
@@ -42,6 +44,7 @@ export default function SplatCanvas({
       antialias: false,
       toneMapping: false,
       interactive,
+      navigation,
     });
     stageRef.current = stage;
 
@@ -83,7 +86,7 @@ export default function SplatCanvas({
       stageRef.current = null;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [url, fileType]);
+  }, [url, fileType, navigation]);
 
   useEffect(() => {
     if (resetSignal > 0) stageRef.current?.reset();

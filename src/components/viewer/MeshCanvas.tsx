@@ -19,6 +19,7 @@ export default function MeshCanvas({
   onError,
   resetSignal,
   interactive = true,
+  navigation = "orbit",
 }: {
   url: string;
   sizeBytes: number | null;
@@ -28,6 +29,7 @@ export default function MeshCanvas({
   resetSignal: number;
   /** Off for passive thumbnails — no orbit/pan/zoom, no page-scroll capture. */
   interactive?: boolean;
+  navigation?: "orbit" | "walk";
 }) {
   const containerRef = useRef<HTMLDivElement>(null);
   const stageRef = useRef<Stage | null>(null);
@@ -37,7 +39,7 @@ export default function MeshCanvas({
     if (!container) return;
 
     let cancelled = false;
-    const stage = createStage(container, { interactive });
+    const stage = createStage(container, { interactive, navigation });
     stageRef.current = stage;
 
     // Image-based lighting from a procedural room — no network fetch.
@@ -74,7 +76,7 @@ export default function MeshCanvas({
     };
     // `url` identifies the output; the callbacks are stable from the parent.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [url]);
+  }, [url, navigation]);
 
   // Parent's "Reset view" button bumps a counter rather than reaching in.
   useEffect(() => {

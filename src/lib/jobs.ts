@@ -12,8 +12,9 @@ export type EnqueueResult =
 
 /**
  * Queue a generation run for a scene the user owns. Allowed from DRAFT (first
- * run) or FAILED (retry). Sets the scene to QUEUED and creates a PENDING job in
- * one transaction; refuses if a run is already active or there are no assets.
+ * run), FAILED (retry), or READY (run another engine on the same capture).
+ * Sets the scene to QUEUED and creates a PENDING job in one transaction;
+ * refuses if a run is already active or there are no assets.
  *
  * `engine`, when a recognised name, is recorded on the scene and used by the
  * worker for this and future runs; when omitted the scene keeps its previous
@@ -29,7 +30,14 @@ export async function enqueueGeneration(
       where: { id: sceneId, ownerId: userId },
     });
     if (!scene) return { ok: false, code: 404, error: "Scene not found" };
-    if (scene.status !== "DRAFT" && scene.status !== "FAILED") {
+    // DRAFT / FAILED: first run or retry. READY: run another engine on the
+    // same capture so results can be compared side-by-side; previous outputs
+    // are kept.
+    if (
+      scene.status !== "DRAFT" &&
+      scene.status !== "FAILED" &&
+      scene.status !== "READY"
+    ) {
       return {
         ok: false,
         code: 409,
@@ -149,6 +157,9 @@ export async function failJob(
       }),
     ]);
   } else {
+    // A comparison re-run that fails should not hide a previously successful
+    // model: if the scene already has outputs, return it to READY.
+    const existing = await db.sceneOutput.count({ where: { sceneId } });
     await db.$transaction([
       db.job.update({
         where: { id: jobId },
@@ -156,7 +167,7 @@ export async function failJob(
       }),
       db.scene.updateMany({
         where: { id: sceneId },
-        data: { status: "FAILED" },
+        data: { status: existing > 0 ? "READY" : "FAILED" },
       }),
     ]);
   }
@@ -185,7 +196,7 @@ export async function generationState(
     where: { id: sceneId },
     include: {
       jobs: { orderBy: { createdAt: "desc" }, take: 1 },
-      outputs: { orderBy: { createdAt: "asc" } },
+      outputs: { orderBy: { createdAt: "desc" } },
     },
   });
   if (!scene) return null;

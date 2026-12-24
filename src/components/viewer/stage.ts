@@ -38,6 +38,11 @@ export type StageOptions = {
    * there is nothing worth dragging in a card-sized preview anyway.
    */
   interactive?: boolean;
+  /**
+   * `orbit` (default) for objects and vehicles. `walk` is first-person indoor
+   * navigation: drag to look, WASD / arrows to move.
+   */
+  navigation?: "orbit" | "walk";
 };
 
 /**
@@ -49,7 +54,12 @@ export type StageOptions = {
  */
 export function createStage(
   container: HTMLElement,
-  { antialias = true, toneMapping = true, interactive = true }: StageOptions = {},
+  {
+    antialias = true,
+    toneMapping = true,
+    interactive = true,
+    navigation = "orbit",
+  }: StageOptions = {},
 ): Stage {
   const canvas = document.createElement("canvas");
   canvas.className = interactive
@@ -76,13 +86,84 @@ export function createStage(
   camera.position.set(0, 0, 3);
 
   const controls = new OrbitControls(camera, canvas);
-  controls.enabled = interactive;
+  controls.enabled = interactive && navigation === "orbit";
   controls.enableDamping = true;
   controls.dampingFactor = 0.08;
   controls.rotateSpeed = 0.6;
   controls.panSpeed = 0.6;
   // Touch: one finger orbits, two fingers pan/zoom (OrbitControls defaults).
   controls.screenSpacePanning = true;
+
+  const walk = {
+    yaw: 0,
+    pitch: 0,
+    keys: new Set<string>(),
+    dragging: false,
+    lastX: 0,
+    lastY: 0,
+  };
+
+  const applyWalkLook = () => {
+    const look = new THREE.Vector3(
+      Math.sin(walk.yaw) * Math.cos(walk.pitch),
+      Math.sin(walk.pitch),
+      Math.cos(walk.yaw) * Math.cos(walk.pitch),
+    );
+    camera.lookAt(camera.position.clone().add(look));
+  };
+
+  const onPointerDown = (e: PointerEvent) => {
+    if (!interactive || navigation !== "walk") return;
+    walk.dragging = true;
+    walk.lastX = e.clientX;
+    walk.lastY = e.clientY;
+    canvas.setPointerCapture(e.pointerId);
+  };
+  const onPointerMove = (e: PointerEvent) => {
+    if (!walk.dragging) return;
+    walk.yaw -= (e.clientX - walk.lastX) * 0.005;
+    walk.pitch -= (e.clientY - walk.lastY) * 0.005;
+    walk.pitch = Math.max(-1.2, Math.min(1.2, walk.pitch));
+    walk.lastX = e.clientX;
+    walk.lastY = e.clientY;
+    applyWalkLook();
+  };
+  const onPointerUp = () => {
+    walk.dragging = false;
+  };
+  const onKeyDown = (e: KeyboardEvent) => {
+    if (navigation !== "walk") return;
+    walk.keys.add(e.key.toLowerCase());
+  };
+  const onKeyUp = (e: KeyboardEvent) => {
+    walk.keys.delete(e.key.toLowerCase());
+  };
+
+  if (interactive && navigation === "walk") {
+    canvas.tabIndex = 0;
+    canvas.addEventListener("pointerdown", onPointerDown);
+    canvas.addEventListener("pointermove", onPointerMove);
+    canvas.addEventListener("pointerup", onPointerUp);
+    canvas.addEventListener("pointercancel", onPointerUp);
+    window.addEventListener("keydown", onKeyDown);
+    window.addEventListener("keyup", onKeyUp);
+  }
+
+  const stepWalk = () => {
+    if (navigation !== "walk" || !interactive) return;
+    const speed = 0.04;
+    const forward = new THREE.Vector3(
+      Math.sin(walk.yaw),
+      0,
+      Math.cos(walk.yaw),
+    );
+    const right = new THREE.Vector3(forward.z, 0, -forward.x);
+    if (walk.keys.has("w") || walk.keys.has("arrowup")) camera.position.addScaledVector(forward, speed);
+    if (walk.keys.has("s") || walk.keys.has("arrowdown")) camera.position.addScaledVector(forward, -speed);
+    if (walk.keys.has("a") || walk.keys.has("arrowleft")) camera.position.addScaledVector(right, -speed);
+    if (walk.keys.has("d") || walk.keys.has("arrowright")) camera.position.addScaledVector(right, speed);
+    applyWalkLook();
+  };
 
   let home: { pos: THREE.Vector3; target: THREE.Vector3 } | null = null;
 
@@ -107,6 +188,12 @@ export function createStage(
     );
     controls.target.copy(center);
     controls.update();
+    if (navigation === "walk") {
+      const offset = camera.position.clone().sub(center);
+      walk.yaw = Math.atan2(offset.x, offset.z);
+      walk.pitch = Math.atan2(offset.y, Math.hypot(offset.x, offset.z));
+      applyWalkLook();
+    }
 
     home = { pos: camera.position.clone(), target: controls.target.clone() };
   };
@@ -133,7 +220,8 @@ export function createStage(
   let raf = 0;
   const tick = () => {
     raf = requestAnimationFrame(tick);
-    controls.update();
+    if (navigation === "walk") stepWalk();
+    else controls.update();
     renderer.render(scene, camera);
   };
   tick();
@@ -141,6 +229,12 @@ export function createStage(
   const dispose = () => {
     cancelAnimationFrame(raf);
     observer.disconnect();
+    canvas.removeEventListener("pointerdown", onPointerDown);
+    canvas.removeEventListener("pointermove", onPointerMove);
+    canvas.removeEventListener("pointerup", onPointerUp);
+    canvas.removeEventListener("pointercancel", onPointerUp);
+    window.removeEventListener("keydown", onKeyDown);
+    window.removeEventListener("keyup", onKeyUp);
     controls.dispose();
     scene.traverse((obj) => {
       const mesh = obj as THREE.Mesh;

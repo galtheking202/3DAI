@@ -1,11 +1,12 @@
 import type { Metadata } from "next";
+import Link from "next/link";
 import { cookies } from "next/headers";
 import { db } from "@/lib/db";
 import { env } from "@/lib/env";
 import { presignDownload, SHARE_URL_TTL_SECONDS } from "@/lib/storage";
 import { resolveShare, unlockCookieName } from "@/lib/share";
 import { bannerAd } from "@/lib/ads";
-import type { ViewableOutput } from "@/lib/outputs";
+import { toViewableOutput, type ViewableOutput } from "@/lib/outputs";
 import SceneViewer from "@/components/viewer/SceneViewer";
 import AdBanner from "@/components/AdBanner";
 import Logo from "@/components/Logo";
@@ -104,7 +105,7 @@ export default async function SharePage({
 
   const scene = await db.scene.findUnique({
     where: { id: resolved.link.sceneId },
-    include: { outputs: { orderBy: { createdAt: "asc" } } },
+    include: { outputs: { orderBy: { createdAt: "desc" } } },
   });
 
   if (!scene || scene.outputs.length === 0) {
@@ -119,15 +120,15 @@ export default async function SharePage({
   // Short-lived URLs, minted per view: the share link itself can live for weeks,
   // but the object URLs behind it shouldn't outlast a viewing session.
   const outputs: ViewableOutput[] = await Promise.all(
-    scene.outputs.map(async (o) => ({
-      id: o.id,
-      format: o.format,
-      url: await presignDownload(o.storageKey, SHARE_URL_TTL_SECONDS),
-      sizeBytes:
-        o.meta && typeof o.meta === "object" && "bytes" in o.meta
-          ? Number((o.meta as { bytes: unknown }).bytes) || null
-          : null,
-    })),
+    scene.outputs.map(async (o) =>
+      toViewableOutput({
+        id: o.id,
+        format: o.format,
+        url: await presignDownload(o.storageKey, SHARE_URL_TTL_SECONDS),
+        meta: o.meta,
+        createdAt: o.createdAt,
+      }),
+    ),
   );
 
   const ad = bannerAd();
@@ -153,6 +154,7 @@ export default async function SharePage({
         outputs={outputs}
         allowDownload={false}
         fill
+        sceneKind={scene.kind}
       />
 
       {ad ? (
@@ -169,17 +171,17 @@ export default async function SharePage({
       <footer className="mt-2 flex shrink-0 items-center justify-center gap-3 text-xs text-neutral-400">
         <span>
           Shared with you via{" "}
-          <a href="/" className="underline underline-offset-2">
+          <Link href="/" className="underline underline-offset-2">
             3DAI
-          </a>
+          </Link>
           {" · "}
-          <a href="/privacy" className="underline underline-offset-2">
+          <Link href="/privacy" className="underline underline-offset-2">
             Privacy
-          </a>
+          </Link>
           {" · "}
-          <a href="/terms" className="underline underline-offset-2">
+          <Link href="/terms" className="underline underline-offset-2">
             Terms
-          </a>
+          </Link>
         </span>
         <ThemeToggle className="h-7 w-7" />
       </footer>

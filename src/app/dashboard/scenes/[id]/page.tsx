@@ -4,9 +4,10 @@ import { db } from "@/lib/db";
 import { getOwnedScene, serializeAsset } from "@/lib/scenes";
 import { generationState } from "@/lib/jobs";
 import { presignDownload } from "@/lib/storage";
-import type { ViewableOutput } from "@/lib/outputs";
+import { toViewableOutput, type ViewableOutput } from "@/lib/outputs";
 import { activeShare } from "@/lib/share";
 import { env } from "@/lib/env";
+import { listEngines } from "@/lib/generator/registry";
 import AssetUploader from "./AssetUploader";
 import GeneratePanel from "./GeneratePanel";
 import SceneViewer from "@/components/viewer/SceneViewer";
@@ -49,25 +50,22 @@ export default async function ScenePage({
   // fetching geometry on first paint. URLs are short-lived (see storage.ts).
   const outputRows = await db.sceneOutput.findMany({
     where: { sceneId: scene.id },
-    orderBy: { createdAt: "asc" },
+    orderBy: { createdAt: "desc" },
   });
   const viewable: ViewableOutput[] = await Promise.all(
-    outputRows.map(async (o) => ({
-      id: o.id,
-      format: o.format,
-      url: await presignDownload(o.storageKey),
-      sizeBytes:
-        o.meta && typeof o.meta === "object" && "bytes" in o.meta
-          ? Number((o.meta as { bytes: unknown }).bytes) || null
-          : null,
-    })),
+    outputRows.map(async (o) =>
+      toViewableOutput({
+        id: o.id,
+        format: o.format,
+        url: await presignDownload(o.storageKey),
+        meta: o.meta,
+        createdAt: o.createdAt,
+      }),
+    ),
   );
 
   const share = await activeShare(scene.id, env.APP_URL);
-  // Once there's a model to look at, the viewer's own download/share buttons
-  // cover it — the files list, share panel, and generate status below are only
-  // useful while the scene is still being built.
-  const ready = scene.status === "READY" && viewable.length > 0;
+  const engines = listEngines();
 
   return (
     <main className="mx-auto max-w-3xl px-6 py-12">
@@ -103,27 +101,24 @@ export default async function ScenePage({
           sceneId={scene.id}
           outputs={viewable}
           share={{ initialUrl: share?.url ?? null }}
+          sceneKind={scene.kind}
         />
       ) : null}
 
-      {!ready ? (
-        <>
-          <AssetUploader
-            sceneId={scene.id}
-            initialAssets={assets.map(serializeAsset)}
-            editable={editable}
-          />
+      <AssetUploader
+        sceneId={scene.id}
+        initialAssets={assets.map(serializeAsset)}
+        editable={editable}
+      />
 
-          <GeneratePanel
-            sceneId={scene.id}
-            initialState={genState}
-            assetCount={assets.length}
-            shareUrl={share?.url ?? null}
-            generator={scene.generator}
-            defaultGenerator={env.GENERATOR}
-          />
-        </>
-      ) : null}
+      <GeneratePanel
+        sceneId={scene.id}
+        initialState={genState}
+        assetCount={assets.length}
+        generator={scene.generator}
+        defaultGenerator={env.GENERATOR}
+        engines={engines}
+      />
     </main>
   );
 }

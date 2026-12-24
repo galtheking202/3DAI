@@ -1,5 +1,5 @@
-import { unzipSync } from "fflate";
 import { env } from "@/lib/env";
+import { extractKiriOutputs } from "./kiri-zip";
 import {
   deleteObject,
   getObjectText,
@@ -158,6 +158,8 @@ export class KiriGenerator implements Generator3D {
       env.KIRI_MODEL_QUALITY,
       env.KIRI_TEXTURE_QUALITY,
       env.KIRI_MASK,
+      env.KIRI_SCAN,
+      env.KIRI_MESH,
     ].join("|");
 
     // A KIRI task costs a credit. If an earlier attempt already created one for
@@ -190,29 +192,37 @@ export class KiriGenerator implements Generator3D {
     const modelUrl = await this.modelZipUrl(serialize, ctx.signal);
     ctx.log("kiri: downloading model zip");
     const zip = await this.fetchBuffer(modelUrl, ctx.signal);
-    const glb = extractGlb(zip);
+    const extracted = extractKiriOutputs(zip);
+    if (extracted.length === 0) {
+      throw new Error("KIRI zip contained no .glb, .ply, .spz or .splat");
+    }
 
-    const key = outputKey(input.sceneId, "glb");
-    await putObject(key, glb, "model/gltf-binary");
-    await deleteObject(markerKey);
-    ctx.log(`kiri: wrote ${glb.length} bytes to ${key}`);
-
-    return [
-      {
-        format: "GLB",
+    const outputs: GeneratorOutput[] = [];
+    for (const item of extracted) {
+      const key = outputKey(input.sceneId, item.ext);
+      const mime =
+        item.format === "GLB" ? "model/gltf-binary" : "application/octet-stream";
+      await putObject(key, item.bytes, mime);
+      ctx.log(`kiri: wrote ${item.bytes.length} bytes to ${key}`);
+      outputs.push({
+        format: item.format,
         storageKey: key,
         meta: {
           generator: "kiri",
+          fidelity: "reconstruction",
           kiriSerialize: serialize,
+          scan: env.KIRI_SCAN,
           modelQuality: env.KIRI_MODEL_QUALITY,
           textureQuality: env.KIRI_TEXTURE_QUALITY,
           masked: env.KIRI_MASK,
           kind: input.kind,
           source,
-          bytes: glb.length,
+          bytes: item.bytes.length,
         },
-      },
-    ];
+      });
+    }
+    await deleteObject(markerKey);
+    return outputs;
   }
 
   private async createFromImages(
@@ -228,7 +238,8 @@ export class KiriGenerator implements Generator3D {
       const name = `img-${String(i++).padStart(3, "0")}${IMAGE_EXT[img.mimeType]}`;
       form.append("imagesFiles", new Blob([part(buf)], { type: img.mimeType }), name);
     }
-    const serialize = await this.create(`${API_BASE}/photo/image`, form, ctx.signal);
+    const path = env.KIRI_SCAN === "3dgs" ? "/3dgs/image" : "/photo/image";
+    const serialize = await this.create(`${API_BASE}${path}`, form, ctx.signal);
     return { serialize, source: `${images.length} images` };
   }
 
@@ -275,17 +286,23 @@ export class KiriGenerator implements Generator3D {
     );
     const form = this.baseForm();
     form.append("videoFile", new Blob([part(buf)], { type: video.mimeType }), `walkthrough${ext}`);
-    const serialize = await this.create(`${API_BASE}/photo/video`, form, ctx.signal);
+    const path = env.KIRI_SCAN === "3dgs" ? "/3dgs/video" : "/photo/video";
+    const serialize = await this.create(`${API_BASE}${path}`, form, ctx.signal);
     return { serialize, source: "video" };
   }
 
   private baseForm(): FormData {
     const f = new FormData();
-    f.append("modelQuality", env.KIRI_MODEL_QUALITY);
-    f.append("textureQuality", env.KIRI_TEXTURE_QUALITY);
-    f.append("fileFormat", "GLB"); // KIRI's docs show the value uppercase
     f.append("isMask", env.KIRI_MASK ? "1" : "0");
-    f.append("textureSmoothing", "0");
+    if (env.KIRI_SCAN === "3dgs") {
+      f.append("isMesh", env.KIRI_MESH ? "1" : "0");
+      if (env.KIRI_MESH) f.append("fileFormat", "glb");
+    } else {
+      f.append("modelQuality", env.KIRI_MODEL_QUALITY);
+      f.append("textureQuality", env.KIRI_TEXTURE_QUALITY);
+      f.append("fileFormat", "GLB"); // KIRI's docs show the value uppercase
+      f.append("textureSmoothing", "0");
+    }
     return f;
   }
 
@@ -416,13 +433,3 @@ export class KiriGenerator implements Generator3D {
   }
 }
 
-/** Pull the first `.glb` entry out of KIRI's result zip. */
-function extractGlb(zip: Buffer): Buffer {
-  const entries = unzipSync(new Uint8Array(zip));
-  const name = Object.keys(entries).find((n) => n.toLowerCase().endsWith(".glb"));
-  if (!name) {
-    const listed = Object.keys(entries).slice(0, 10).join(", ") || "none";
-    throw new Error(`KIRI zip has no .glb (entries: ${listed})`);
-  }
-  return Buffer.from(entries[name]);
-}

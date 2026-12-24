@@ -56,6 +56,7 @@ export class MockGenerator implements Generator3D {
           sourceAssetCount: input.assets.length,
           bytes: glb.length,
           simulatedMs: ms,
+          fidelity: "placeholder",
         },
       },
     ];

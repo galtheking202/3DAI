@@ -25,7 +25,9 @@ const schema = z.object({
   S3_BUCKET: z.string().min(1).default("3dai-media"),
   S3_FORCE_PATH_STYLE: z.stringbool().default(true),
 
-  GENERATOR: z.enum(["mock", "atlas", "meshy", "kiri"]).default("mock"),
+  GENERATOR: z
+    .enum(["mock", "atlas", "meshy", "kiri", "fal", "tripo", "splat"])
+    .default("mock"),
 
   // Meshy multi-image-to-3D engine (GENERATOR=meshy). The key is only required
   // when that engine is selected; the others ignore these. See
@@ -40,6 +42,34 @@ const schema = z.object({
   KIRI_MODEL_QUALITY: z.enum(["0", "1", "2", "3"]).default("1"), // 0 High 1 Med 2 Low 3 Ultra
   KIRI_TEXTURE_QUALITY: z.enum(["0", "1", "2", "3"]).default("1"), // 0 4K 1 2K 2 1K 3 8K
   KIRI_MASK: z.stringbool().default(true), // auto background/object masking
+  // photo = textured GLB mesh (legacy default path); 3dgs = Gaussian splat
+  // (+ optional mesh). Vehicles look better as splats.
+  KIRI_SCAN: z.enum(["photo", "3dgs"]).default("3dgs"),
+  KIRI_MESH: z.stringbool().default(true), // 3dgs: also export a GLB mesh
+
+  // fal.ai TRELLIS.2 — single-photo generative GLB. Flagged as an AI preview.
+  FAL_KEY: z.string().optional(),
+  FAL_TRELLIS_RESOLUTION: z.enum(["512", "1024", "1536"]).default("1024"),
+
+  // Tripo H3.5 — 1-to-multi-view generative GLB. Flagged as an AI preview.
+  TRIPO_API_KEY: z.string().optional(),
+  TRIPO_MODEL: z.string().default("v3.5-20261108"),
+
+  // World Labs Atlas API v2 — indoor apartment / house pipeline.
+  ATLAS_API_KEY: z.string().optional(),
+  ATLAS_API_BASE: z
+    .string()
+    .url()
+    .default("https://api.atlas.worldlabs.ai/api/v2"),
+  ATLAS_REFINE: z.stringbool().default(true), // refined splat run ($5) vs draft ($0.50)
+  ATLAS_MESH: z.stringbool().default(false), // optional splats2Mesh GLB
+
+  // Self-hosted COLMAP + gsplat worker (workers/splat-worker).
+  SPLAT_WORKER_URL: z.preprocess(
+    (v) => (v === "" || v === undefined ? undefined : v),
+    z.string().url().optional(),
+  ),
+  SPLAT_WORKER_SECRET: z.string().optional(),
 
   // Ads. A single Google AdSense banner under the model on public /s/<slug>
   // pages. Shown only when ADS_ENABLED is true AND both IDs are set; owners

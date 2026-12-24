@@ -11,17 +11,12 @@ before they commit. You capture once, then hand out links: unlisted, password-
 protected, time-limited, or revocable, so the right people get in and no one else
 does.
 
-3D generation runs on a **mock engine** today. The real engine is still to be
-chosen and built (milestone 6); everything else in the app sits behind a single
-`Generator3D` interface so the pipeline doesn't care which one wins.
-
-The original plan was World Labs **Atlas**, but as of September 2026 it is
-early-access only with no public API, pricing or GA date, so it can't be
-committed to. The current recommendation is to self-host **gsplat**
-(Apache-2.0) for quality with **AnySplat** (MIT) as a seconds-fast preview —
-see [Known gaps](#known-gaps). Note also that Atlas is a *world model*, tuned to
-generate plausible spaces, which is not the same goal as faithfully capturing a
-specific second-hand item.
+3D generation sits behind a `Generator3D` registry so engines can be compared
+on the same capture. With no provider keys set, the **mock** engine stays the
+safe default and existing deploys keep working. Vehicles and objects should
+prefer a measured reconstruction (self-hosted gsplat worker or KIRI); Atlas is
+the indoor-space pipeline; TRELLIS.2 / Tripo / Meshy are AI-generated previews
+and are labelled as such in the viewer.
 
 ## Stack
 
@@ -41,9 +36,10 @@ specific second-hand item.
 3. ~~Processing pipeline (queue + worker + `MockGenerator`)~~ ✓
 4. ~~Format-aware 3D viewer~~ ✓
 5. ~~Share links: password, expiry, revoke, public viewer~~ ✓
-6. **Real 3D generation, polish, tests** ← current
+6. **Real 3D generation, polish, tests** ← current (engine registry, Spark
+   viewer, comparison UI)
 
-See [Known gaps](#known-gaps) for what milestone 6 still has to cover.
+See [Known gaps](#known-gaps) for what is still open.
 
 ## Local development
 
@@ -77,37 +73,38 @@ land in `FAILED` with a "Try again" button. The scene page polls while a run is
 live.
 
 `GENERATOR` sets the **default** engine; each scene can override it from the
-generate panel (stored on `Scene.generator`, used by the worker per job):
+generate panel (stored on `Scene.generator`, used by the worker per job). The
+picker shows which engines are configured and which still need an env var.
+After a scene is `READY` you can **run another engine** on the same files;
+previous outputs stay so you can compare them side-by-side.
 
-- `mock` (default) — `MockGenerator` uploads a bundled sample GLB after a short
-  delay. Ignores the input.
-- `meshy` — `MeshyGenerator` sends up to 4 of the scene's JPEG/PNG photos to
-  Meshy's [multi-image-to-3D API](https://docs.meshy.ai/en/api/multi-image-to-3d),
-  polls the task, and stores the textured GLB. **Generative**, not
-  photogrammetry: it invents plausible geometry, so proportions are not
-  reliable and it suits `OBJECT` scenes, not whole `APARTMENT`/`VEHICLE`
-  captures. Needs `MESHY_API_KEY`; `MESHY_AI_MODEL` and
-  `MESHY_TEXTURE_RESOLUTION` tune quality vs. credit cost.
-- `kiri` — `KiriGenerator` uploads the scene's photos (when there are >=20
-  JPEG/PNG; HEIC is skipped) or else its walkthrough **video** to the
-  [KIRI Engine API](https://docs.kiriengine.app/), polls `getStatus`, then
-  downloads the result zip and stores the `.glb` from it. **Photogrammetry** —
-  real reconstruction, so proportions are trustworthy and it handles spaces
-  and vehicles too. Needs `KIRI_API_KEY`; `KIRI_MODEL_QUALITY`,
-  `KIRI_TEXTURE_QUALITY` and `KIRI_MASK` (background removal) tune it. Video
-  must be MP4/MOV, <=1080p / <=3 min and <=300 MB — checked from the file
-  header *before* upload. Each KIRI task costs a credit, so the generator never
-  auto-retries a paid step: bad input and KIRI-side failures fail the job once
-  (`PermanentError`), and the created task id is kept at
-  `scenes/<id>/state/kiri-task.json` so a retry after a timeout or crash
-  resumes that task instead of creating a new one.
-- `atlas` — World Labs Atlas placeholder, not implemented.
+| Engine | Kind | Needs | Best for |
+| --- | --- | --- | --- |
+| `mock` (default) | placeholder | nothing | local UI / share-link testing |
+| `splat` | reconstruction | `SPLAT_WORKER_URL` | vehicles & objects from video/photos |
+| `kiri` | reconstruction | `KIRI_API_KEY` | managed photo / 3DGS scan |
+| `atlas` | hybrid | `ATLAS_API_KEY` | apartments / indoor spaces |
+| `fal` | AI preview | `FAL_KEY` | one-photo TRELLIS.2 GLB |
+| `tripo` | AI preview | `TRIPO_API_KEY` | 1–4 photo Tripo H3.5 GLB |
+| `meshy` | AI preview | `MESHY_API_KEY` | up to 4 photos, objects |
 
-Both real engines run their upload + poll inside the single `generate()` call
-and honour the shutdown signal, so they fit the existing worker with no
-pipeline changes — but one worker is tied up for the whole (often long) run;
-scale by running more workers. A retry after the external task was created
-starts a fresh one and spends more credits.
+- `mock` — `MockGenerator` uploads a bundled sample GLB after a short delay.
+- `splat` — submits the capture to the GPU worker in `workers/splat-worker`
+  (ffmpeg sharp frames → optional masks → COLMAP → gsplat → `.spz`/`.ply`).
+  See [Splat worker](#splat-worker-colmap--gsplat).
+- `kiri` — walkthrough video or ≥20 JPEG/PNG photos. Default `KIRI_SCAN=3dgs`
+  returns a splat (and a GLB when `KIRI_MESH=true`); `KIRI_SCAN=photo` keeps
+  the older textured-mesh path. Video must be MP4/MOV, ≤1080p / ≤3 min.
+  Paid tasks are resumed from `scenes/<id>/state/kiri-task.json`.
+- `atlas` — extracts ≤64 stills, `images2PosedRGBD` with `refinePoses: true`,
+  then `posedImages2Splats`, and copies the SPZ into app storage before Atlas
+  URLs expire (24 h). Optional `ATLAS_MESH=true` runs `splats2Mesh`.
+- `fal` / `tripo` / `meshy` — generative GLB fallbacks. The viewer marks them
+  **AI-generated preview**.
+
+Each output records `generator`, `fidelity`, and `runtimeMs` in
+`SceneOutput.meta`. Real engines poll inside `generate()` and honour the
+shutdown signal; scale by running more workers.
 
 Processing runs entirely on the `worker` process, independent of any browser
 tab — closing the tab mid-run doesn't stop or lose the job. To let a user know
@@ -151,6 +148,7 @@ so sign in once first. Re-running replaces only the seeded scenes.
 | `npm run seed` | Seed 5 finished scenes with real models |
 | `npm run cors` | Show storage CORS policy (`-- --apply` to write it) |
 | `npm run typecheck` | `tsc --noEmit` |
+| `npm test` | Unit tests for the engine registry and output helpers |
 | `npm run db:migrate` | Create + apply a migration |
 
 ## Sharing
@@ -210,20 +208,44 @@ production.
 at the same time or newly created links will point at the old hostname. Existing
 links keep working either way — only the slug is stored.
 
-`MESHY_API_KEY` / `KIRI_API_KEY` are required only when the matching
-`GENERATOR` is selected, and only on the `worker` service (the web service
-never generates). Set the key and `GENERATOR` together, then redeploy:
+Engine keys are required on the `worker` service to actually generate. Set the
+same keys on `web` as well so the generate panel can mark an engine as
+configured; the web service never calls the providers itself. Leave them unset
+to keep the mock default.
 
 ```bash
 railway variables set KIRI_API_KEY=<key> --service worker --skip-deploys
-railway variables set GENERATOR=kiri --service worker --skip-deploys
+railway variables set FAL_KEY=<key> --service worker --skip-deploys
+railway variables set TRIPO_API_KEY=<key> --service worker --skip-deploys
+railway variables set ATLAS_API_KEY=<key> --service worker --skip-deploys
+railway variables set SPLAT_WORKER_URL=https://your-gpu-host --service worker --skip-deploys
+railway variables set SPLAT_WORKER_SECRET=<secret> --service worker --skip-deploys
 railway up --service worker
 ```
 
-`MESHY_AI_MODEL` (default `meshy-5`; `latest` for best quality at more credits)
-and `MESHY_TEXTURE_RESOLUTION` (`2k`/`4k`/`8k`) trade Meshy quality against
-cost. `KIRI_MODEL_QUALITY` / `KIRI_TEXTURE_QUALITY` (`0`–`3`) and `KIRI_MASK`
-(`true` to isolate the object from its background) do the same for KIRI.
+`MESHY_AI_MODEL` / `MESHY_TEXTURE_RESOLUTION` tune Meshy. `KIRI_SCAN`
+(`3dgs`/`photo`), `KIRI_MESH`, `KIRI_MASK` tune KIRI. `FAL_TRELLIS_RESOLUTION`
+is `512`/`1024`/`1536`. `ATLAS_REFINE=false` runs the cheaper draft splat;
+`ATLAS_MESH=true` also extracts a GLB. Atlas keys need scopes `tasks.create`,
+`operations.read`, `assets.create`, `assets.read`.
+
+### Splat worker (COLMAP + gsplat)
+
+The app worker never trains splats itself. Deploy `workers/splat-worker`
+(Docker on RunPod or any NVIDIA host, or `modal deploy`) and point
+`SPLAT_WORKER_URL` at it. The GPU host must be able to fetch the scene's
+presigned asset URLs. Full steps: `workers/splat-worker/README.md`.
+
+### How to test each engine
+
+1. Create a **Vehicle** scene, upload a slow walk-around video plus photos.
+2. Generate with **mock** first to confirm the queue, viewer, and share link.
+3. Set one provider key, redeploy the worker, then **Run another engine** on
+   the same scene. Repeat for each engine you want to compare.
+4. Use **Compare** in the viewer to open two outputs side-by-side. Check the
+   fidelity label: reconstruction vs AI-generated preview.
+5. Open the share link in a private window: orbit still works, download stays
+   hidden, password / expiry / revoke still apply.
 
 `ADS_ENABLED` is the master switch for Google AdSense. With `ADS_ENABLED` +
 `ADS_CLIENT` (your `ca-pub-…` publisher ID) the `adsbygoogle.js` loader is
@@ -351,26 +373,20 @@ Postgres service in the Railway dashboard and swap the host/port of
 
 ## Known gaps
 
-Carried into milestone 6:
-
-- **Generation ignores the input.** `MockGenerator` uploads a fixed sample
-  regardless of what was uploaded, so "take a video of your item" isn't real
-  yet. Real reconstruction means Gaussian splatting — [gsplat](https://github.com/nerfstudio-project/gsplat)
-  (Apache-2.0) for quality, [AnySplat](https://github.com/InternRobotics/AnySplat)
-  (MIT) for a seconds-fast preview. **Check licences first**: the original Inria
-  3DGS code is non-commercial, and many derivative repos inherit that.
-- **`Generator3D` is a single blocking call.** Real engines are submit-then-poll
-  over minutes. The interface needs `submit()` → handle and `poll(handle)`, plus
-  `providerRef`/`progress` on `Job`, or a deploy mid-run loses paid compute.
+- **`Generator3D` is still a single blocking call.** Paid engines persist a
+  provider task id in scene state so a retry can resume, but `Job` has no
+  `providerRef`/`progress` columns yet.
 - **No stale-job reaper.** A worker crash leaves a job `RUNNING` and the scene
   stuck `PROCESSING` forever.
+- **Splat worker needs a GPU** and a reachable URL for presigned asset GETs.
+  Local MinIO on localhost is not reachable from a remote GPU host.
+- **Atlas / fal / Tripo / KIRI need live keys** to produce a real model; without
+  them the picker shows the missing env var and mock remains the default.
 - **No share preview image.** Links unfurl with title and description but no
-  thumbnail, so they look plain in WhatsApp — the place these links get pasted.
-- **Session ids are `cuid()`**, used directly as the cookie value. That's a
-  collision-resistant id, not a secret; sessions want `randomBytes` like the
-  magic-link tokens already use.
-- **No rate limit on `/api/auth/request`.** With `EMAIL_TRANSPORT=resend` that
-  endpoint is an open email-bomb amplifier pointed at your own sending domain.
-- **A scene is a one-way door.** Once `READY` it can't be edited, regenerated or
-  deleted, and orphaned storage objects are never collected.
-- **No tests and no CI.** `npm run lint` isn't wired to an ESLint config either.
+  thumbnail.
+- **Session ids are `cuid()`**, used directly as the cookie value.
+- **No rate limit on `/api/auth/request`.**
+- **Assets stay locked after the first successful run** (uploads are DRAFT-only);
+  comparison re-runs reuse the original capture. Orphaned storage objects are
+  never collected.
+- Unit tests live under `npm test`. `npm run lint` uses Next.js ESLint.

@@ -46,8 +46,8 @@ export function isPermanentError(err: unknown): boolean {
 
 /**
  * The single seam between the app and whatever actually builds the 3D scene.
- * `MockGenerator` today, `AtlasGenerator` once World Labs Atlas is available —
- * nothing else in the pipeline changes when that swap happens.
+ * Engines are registered in `src/lib/generator/index.ts`; nothing else in the
+ * pipeline changes when a new provider is added.
  */
 export interface Generator3D {
   readonly name: string;

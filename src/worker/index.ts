@@ -18,6 +18,7 @@ import {
   isPermanentError,
   type GeneratorInput,
 } from "@/lib/generator";
+import { fidelityFor } from "@/lib/generator/names";
 import { sendSceneReady, sendSceneFailed } from "@/lib/email";
 import {
   claimNextJob,
@@ -85,12 +86,23 @@ async function runJob(job: ClaimedJob, signal: AbortSignal): Promise<void> {
       ),
     };
 
+    const started = Date.now();
     const outputs = await generator.generate(input, {
       signal,
       log: (m) => log(m, { jobId: job.id }),
     });
+    const runtimeMs = Date.now() - started;
 
     if (outputs.length === 0) throw new Error("Generator produced no outputs");
+
+    for (const output of outputs) {
+      output.meta = {
+        ...(output.meta ?? {}),
+        generator: generator.name,
+        fidelity: fidelityFor(generator.name),
+        runtimeMs,
+      };
+    }
 
     await completeJob(job.id, scene.id, outputs);
     log("job succeeded", { jobId: job.id, sceneId: scene.id, outputs: outputs.length });

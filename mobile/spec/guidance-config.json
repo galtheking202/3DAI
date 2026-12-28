@@ -1,0 +1,37 @@
+{
+  "schema": "3dai-guidance",
+  "version": 1,
+  "elevationBands": {
+    "low": { "minDeg": -20, "maxDeg": 10, "label": "low" },
+    "mid": { "minDeg": 10, "maxDeg": 35, "label": "mid" },
+    "high": { "minDeg": 35, "maxDeg": 70, "label": "high" }
+  },
+  "azimuthBins": 36,
+  "azimuthBinDeg": 10,
+  "finishReadiness": {
+    "mid": 0.9,
+    "low": 0.75,
+    "high": 0.6
+  },
+  "angularVelocityDegPerSec": 30,
+  "blur": {
+    "laplacianVarianceMin": 80,
+    "downsampleWidth": 320,
+    "downsampleHeight": 240
+  },
+  "framing": {
+    "minFill": 0.25,
+    "maxFill": 0.9,
+    "edgeTouchMargin": 0.02
+  },
+  "tracking": {
+    "allowLimited": false
+  },
+  "depthSampleHz": 8,
+  "sharpen": {
+    "minSharpFrames": 10,
+    "mediumDistanceTolerance": 0.25,
+    "closerRatio": 0.7,
+    "lightingMatchHint": true
+  }
+}

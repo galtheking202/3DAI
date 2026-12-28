@@ -7,6 +7,7 @@ import { presignDownload, SHARE_URL_TTL_SECONDS } from "@/lib/storage";
 import { resolveShare, unlockCookieName } from "@/lib/share";
 import { bannerAd } from "@/lib/ads";
 import { toViewableOutput, type ViewableOutput } from "@/lib/outputs";
+import { scaleStateFromScene } from "@/lib/scale-scene";
 import SceneViewer from "@/components/viewer/SceneViewer";
 import AdBanner from "@/components/AdBanner";
 import Logo from "@/components/Logo";
@@ -132,6 +133,7 @@ export default async function SharePage({
   );
 
   const ad = bannerAd();
+  const scale = scaleStateFromScene(scene);
 
   return (
     <main className="mx-auto flex h-dvh max-w-3xl flex-col overflow-hidden px-6 py-4">
@@ -155,6 +157,8 @@ export default async function SharePage({
         allowDownload={false}
         fill
         sceneKind={scene.kind}
+        metersPerUnit={scale.metersPerUnit}
+        scaleCalibration={scale.scaleCalibration}
       />
 
       {ad ? (

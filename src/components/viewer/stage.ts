@@ -14,6 +14,7 @@ export type Stage = {
   scene: THREE.Scene;
   camera: THREE.PerspectiveCamera;
   controls: OrbitControls;
+  canvas: HTMLCanvasElement;
   /** Move the camera so `box` fills a comfortable part of the frame. */
   frame: (box: THREE.Box3) => void;
   /** Return to the framing chosen by the last `frame()` call. */
@@ -252,7 +253,7 @@ export function createStage(
     canvas.remove();
   };
 
-  return { renderer, scene, camera, controls, frame, reset, dispose };
+  return { renderer, scene, camera, controls, canvas, frame, reset, dispose };
 }
 
 function disposeMaterial(material: THREE.Material) {

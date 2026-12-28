@@ -11,6 +11,18 @@ import {
   type ViewableOutput,
 } from "@/lib/outputs";
 import { FIDELITY_LABEL } from "@/lib/generator/names";
+import {
+  SCALE_UNITS,
+  distance3,
+  formatDimensions,
+  formatLength,
+  fromMeters,
+  measureMeters,
+  metersPerUnitFromCalibration,
+  type ScaleCalibration,
+  type ScaleUnit,
+  type Vec3,
+} from "@/lib/scale";
 
 // Three.js and Spark are large and only needed once a scene is READY, so they
 // stay out of the dashboard bundle and off the server render entirely.
@@ -29,6 +41,9 @@ export default function SceneViewer({
   fill = false,
   share = null,
   sceneKind = "OBJECT",
+  metersPerUnit = null,
+  scaleCalibration = null,
+  canCalibrate = false,
 }: {
   sceneId: string;
   outputs: ViewableOutput[];
@@ -46,6 +61,10 @@ export default function SceneViewer({
   /** Owner-only "copy link" control shown below the model. Omit for share-link visitors. */
   share?: { initialUrl: string | null } | null;
   sceneKind?: string;
+  metersPerUnit?: number | null;
+  scaleCalibration?: ScaleCalibration | null;
+  /** Owner can apply / clear scale. Share viewers can still measure. */
+  canCalibrate?: boolean;
 }) {
   const [activeId, setActiveId] = useState(outputs[0]?.id ?? "");
   const [compareId, setCompareId] = useState<string | null>(null);
@@ -59,6 +78,19 @@ export default function SceneViewer({
   const [navigation, setNavigation] = useState<"orbit" | "walk">(
     indoor ? "walk" : "orbit",
   );
+  const [measureOn, setMeasureOn] = useState(false);
+  const [p1, setP1] = useState<Vec3 | null>(scaleCalibration?.p1 ?? null);
+  const [p2, setP2] = useState<Vec3 | null>(scaleCalibration?.p2 ?? null);
+  const [hint, setHint] = useState<string | null>(null);
+  const [unit, setUnit] = useState<ScaleUnit>(scaleCalibration?.unit ?? "cm");
+  const [realInput, setRealInput] = useState(
+    scaleCalibration
+      ? String(fromMeters(scaleCalibration.realMeters, scaleCalibration.unit))
+      : "",
+  );
+  const [scale, setScale] = useState<number | null>(metersPerUnit);
+  const [bounds, setBounds] = useState<Vec3 | null>(null);
+  const [saving, setSaving] = useState(false);
 
   const active = useMemo(
     () => outputs.find((o) => o.id === activeId) ?? outputs[0],
@@ -173,6 +205,19 @@ export default function SceneViewer({
           {state.phase === "ready" ? (
             <button
               type="button"
+              onClick={() => setMeasureOn((v) => !v)}
+              className={
+                measureOn
+                  ? "font-medium text-neutral-900 dark:text-neutral-100"
+                  : "text-neutral-500 hover:text-neutral-900 dark:hover:text-neutral-200"
+              }
+            >
+              Measure / Set Scale
+            </button>
+          ) : null}
+          {state.phase === "ready" ? (
+            <button
+              type="button"
               onClick={() => setResetSignal((n) => n + 1)}
               className="text-neutral-500 hover:text-neutral-900 dark:hover:text-neutral-200"
             >
@@ -262,6 +307,23 @@ export default function SceneViewer({
           onProgress={onProgress}
           onReady={onReady}
           onError={onError}
+          measureMode={measureOn && !comparing}
+          measurePoints={{ p1, p2 }}
+          measureLabel={measureLabel(p1, p2, scale, unit)}
+          onMeasurePick={(point) => {
+            if (!point) {
+              setHint("Click on the object");
+              return;
+            }
+            setHint(null);
+            if (!p1 || (p1 && p2)) {
+              setP1(point);
+              setP2(null);
+              return;
+            }
+            setP2(point);
+          }}
+          onBounds={setBounds}
         />
         {comparing && compare ? (
           <ViewerPane
@@ -282,10 +344,74 @@ export default function SceneViewer({
         ) : null}
       </div>
 
+      {measureOn ? (
+        <MeasureBar
+          p1={p1}
+          p2={p2}
+          hint={hint}
+          unit={unit}
+          setUnit={setUnit}
+          realInput={realInput}
+          setRealInput={setRealInput}
+          scale={scale}
+          bounds={bounds}
+          canCalibrate={canCalibrate}
+          saving={saving}
+          onClear={() => {
+            setP1(null);
+            setP2(null);
+            setHint(null);
+          }}
+          onApply={async () => {
+            if (!p1 || !p2) return;
+            const realDistance = Number(realInput);
+            if (!(realDistance > 0)) {
+              setHint("Enter the real-life distance between the two points");
+              return;
+            }
+            setSaving(true);
+            try {
+              setScale(metersPerUnitFromCalibration(p1, p2, realDistance, unit));
+              const res = await fetch(`/api/scenes/${sceneId}/scale`, {
+                method: "PATCH",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ p1, p2, realDistance, unit }),
+              });
+              const body = (await res.json().catch(() => null)) as
+                | { metersPerUnit?: number; error?: string }
+                | null;
+              if (!res.ok) {
+                setHint(body?.error ?? "Could not save scale");
+                return;
+              }
+              setScale(body?.metersPerUnit ?? null);
+              setHint(null);
+            } finally {
+              setSaving(false);
+            }
+          }}
+          onResetScale={async () => {
+            setSaving(true);
+            try {
+              const res = await fetch(`/api/scenes/${sceneId}/scale`, {
+                method: "PATCH",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ clear: true }),
+              });
+              if (res.ok) setScale(null);
+            } finally {
+              setSaving(false);
+            }
+          }}
+        />
+      ) : null}
+
       <p className="mt-2 shrink-0 text-xs text-neutral-400">
-        {navigation === "walk"
-          ? "Drag to look · WASD or arrows to move"
-          : "Drag to orbit · scroll or pinch to zoom · two fingers or right-drag to pan"}
+        {measureOn
+          ? "Click two points on the object · drag to orbit"
+          : navigation === "walk"
+            ? "Drag to look · WASD or arrows to move"
+            : "Drag to orbit · scroll or pinch to zoom · two fingers or right-drag to pan"}
       </p>
 
       {share ? (
@@ -307,6 +433,11 @@ function ViewerPane({
   onProgress,
   onReady,
   onError,
+  measureMode = false,
+  measurePoints = null,
+  measureLabel = null,
+  onMeasurePick,
+  onBounds,
 }: {
   output: ViewableOutput;
   fill: boolean;
@@ -317,6 +448,11 @@ function ViewerPane({
   onProgress: (fraction: number) => void;
   onReady: () => void;
   onError: (message: string) => void;
+  measureMode?: boolean;
+  measurePoints?: { p1: Vec3 | null; p2: Vec3 | null } | null;
+  measureLabel?: string | null;
+  onMeasurePick?: (point: Vec3 | null) => void;
+  onBounds?: (size: Vec3) => void;
 }) {
   const kind = viewerKindFor(output.format);
   const canvasKey = `${output.id}:${navigation}`;
@@ -362,6 +498,11 @@ function ViewerPane({
             onError={onError}
             resetSignal={resetSignal}
             navigation={navigation}
+            measureMode={measureMode}
+            measurePoints={measurePoints}
+            measureLabel={measureLabel}
+            onMeasurePick={onMeasurePick}
+            onBounds={onBounds}
           />
         ) : (
           <SplatCanvas
@@ -374,6 +515,11 @@ function ViewerPane({
             onError={onError}
             resetSignal={resetSignal}
             navigation={navigation}
+            measureMode={measureMode}
+            measurePoints={measurePoints}
+            measureLabel={measureLabel}
+            onMeasurePick={onMeasurePick}
+            onBounds={onBounds}
           />
         )}
 
@@ -402,6 +548,126 @@ function ViewerPane({
           </div>
         ) : null}
       </div>
+    </div>
+  );
+}
+
+function measureLabel(
+  p1: Vec3 | null,
+  p2: Vec3 | null,
+  scale: number | null,
+  unit: ScaleUnit,
+): string | null {
+  if (!p1 || !p2) return null;
+  const meters = measureMeters(p1, p2, scale);
+  if (meters != null) return formatLength(meters, unit);
+  return `${distance3(p1, p2).toFixed(3)} u`;
+}
+
+function MeasureBar({
+  p1,
+  p2,
+  hint,
+  unit,
+  setUnit,
+  realInput,
+  setRealInput,
+  scale,
+  bounds,
+  canCalibrate,
+  saving,
+  onClear,
+  onApply,
+  onResetScale,
+}: {
+  p1: Vec3 | null;
+  p2: Vec3 | null;
+  hint: string | null;
+  unit: ScaleUnit;
+  setUnit: (unit: ScaleUnit) => void;
+  realInput: string;
+  setRealInput: (v: string) => void;
+  scale: number | null;
+  bounds: Vec3 | null;
+  canCalibrate: boolean;
+  saving: boolean;
+  onClear: () => void;
+  onApply: () => void;
+  onResetScale: () => void;
+}) {
+  const raw = p1 && p2 ? distance3(p1, p2) : null;
+  const meters = p1 && p2 ? measureMeters(p1, p2, scale) : null;
+  return (
+    <div className="mt-3 rounded-md border border-neutral-200 px-3 py-2 text-xs dark:border-neutral-800">
+      <div className="flex flex-wrap items-center gap-2">
+        <span className="text-neutral-500">
+          {!p1
+            ? "Click the first point on the object"
+            : !p2
+              ? "Click the second point"
+              : meters != null
+                ? formatLength(meters, unit)
+                : `${raw!.toFixed(3)} model units`}
+        </span>
+        <label className="ml-auto flex items-center gap-1 text-neutral-500">
+          Unit
+          <select
+            value={unit}
+            onChange={(e) => setUnit(e.target.value as ScaleUnit)}
+            className="rounded border border-neutral-300 bg-white px-1 py-0.5 text-neutral-900 dark:border-neutral-700 dark:bg-neutral-900 dark:text-neutral-100"
+          >
+            {SCALE_UNITS.map((u) => (
+              <option key={u} value={u}>
+                {u}
+              </option>
+            ))}
+          </select>
+        </label>
+        <button
+          type="button"
+          onClick={onClear}
+          className="text-neutral-500 hover:text-neutral-900 dark:hover:text-neutral-200"
+        >
+          Clear
+        </button>
+      </div>
+      {hint ? <p className="mt-1 text-amber-700 dark:text-amber-300">{hint}</p> : null}
+      {canCalibrate && p1 && p2 ? (
+        <div className="mt-2 flex flex-wrap items-center gap-2">
+          <input
+            type="number"
+            min="0"
+            step="any"
+            value={realInput}
+            onChange={(e) => setRealInput(e.target.value)}
+            placeholder="Real distance"
+            className="w-28 rounded border border-neutral-300 bg-white px-2 py-1 text-neutral-900 dark:border-neutral-700 dark:bg-neutral-900 dark:text-neutral-100"
+          />
+          <button
+            type="button"
+            onClick={onApply}
+            disabled={saving}
+            className="rounded bg-neutral-900 px-2 py-1 font-medium text-white disabled:opacity-40 dark:bg-white dark:text-neutral-900"
+          >
+            Apply Scale
+          </button>
+          {scale != null ? (
+            <button
+              type="button"
+              onClick={onResetScale}
+              disabled={saving}
+              className="text-neutral-500 hover:text-neutral-900 dark:hover:text-neutral-200"
+            >
+              Reset scale
+            </button>
+          ) : null}
+        </div>
+      ) : null}
+      {scale != null && bounds ? (
+        <p className="mt-2 text-neutral-500">
+          Size {formatDimensions(bounds, scale, unit)}
+        </p>
+      ) : null}
     </div>
   );
 }

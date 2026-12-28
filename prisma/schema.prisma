@@ -76,6 +76,8 @@ model Scene {
   visibility   SceneVisibility @default(PRIVATE)
   passwordHash String?
   generator    String? // generation engine id (null = GENERATOR env default)
+  metersPerUnit Float? // real-world metres per model unit; null = uncalibrated
+  scaleCalibration Json? // { p1, p2, realMeters, unit } from the last Apply Scale
   createdAt    DateTime        @default(now())
   updatedAt    DateTime        @updatedAt
 

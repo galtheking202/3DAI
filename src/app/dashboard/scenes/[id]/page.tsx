@@ -5,6 +5,7 @@ import { getOwnedScene, serializeAsset } from "@/lib/scenes";
 import { generationState } from "@/lib/jobs";
 import { presignDownload } from "@/lib/storage";
 import { toViewableOutput, type ViewableOutput } from "@/lib/outputs";
+import { scaleStateFromScene } from "@/lib/scale-scene";
 import { activeShare } from "@/lib/share";
 import { env } from "@/lib/env";
 import { listEngines } from "@/lib/generator/registry";
@@ -67,6 +68,7 @@ export default async function ScenePage({
 
   const share = await activeShare(scene.id, env.APP_URL);
   const engines = listEngines();
+  const scale = scaleStateFromScene(scene);
 
   return (
     <main className="mx-auto max-w-3xl px-6 py-12">
@@ -103,6 +105,9 @@ export default async function ScenePage({
           outputs={viewable}
           share={{ initialUrl: share?.url ?? null }}
           sceneKind={scene.kind}
+          metersPerUnit={scale.metersPerUnit}
+          scaleCalibration={scale.scaleCalibration}
+          canCalibrate
         />
       ) : null}
 

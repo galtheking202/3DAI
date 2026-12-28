@@ -229,12 +229,13 @@ export default function PrivacyPage() {
         <Section title="6. How your 3D models are generated">
           <p>
             Your uploaded photos and video are stored so a 3D model can be
-            produced from them. 3D generation currently runs on an internal
-            placeholder engine and your media is not sent to any third-party
-            reconstruction service. If that changes — for example, if a
-            third-party 3D reconstruction API is enabled — your uploaded media
-            will be transmitted to that provider for processing, and this policy
-            will be updated to name it before the change takes effect.
+            produced from them. The default engine is an internal placeholder
+            that does not send media to a third party. When a scene is generated
+            with a configured reconstruction or preview engine, the selected
+            provider (for example KIRI Engine, World Labs Atlas, fal.ai,
+            Tripo, Meshy, or a self-hosted GPU worker) receives the media needed
+            to build that model. Outputs are copied back into 3DAI storage
+            before they are shown.
           </p>
         </Section>
 

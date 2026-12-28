@@ -18,6 +18,7 @@ import {
   isPermanentError,
   type GeneratorInput,
 } from "@/lib/generator";
+import { fidelityFor } from "@/lib/generator/names";
 import { sendSceneReady, sendSceneFailed } from "@/lib/email";
 import {
   claimNextJob,
@@ -68,29 +69,82 @@ async function runJob(job: ClaimedJob, signal: AbortSignal): Promise<void> {
   const generator = getGenerator(scene.generator);
 
   await markSceneProcessing(scene.id);
-  log("engine selected", { jobId: job.id, generator: generator.name });
+  log("engine selected", { jobId: job.id, generator: generator.name, type: job.type });
 
   try {
+    const assets = await Promise.all(
+      scene.assets.map(async (a) => ({
+        id: a.id,
+        type: a.type,
+        mimeType: a.mimeType,
+        storageKey: a.storageKey,
+        sizeBytes: Number(a.sizeBytes),
+        url: await presignDownload(a.storageKey),
+      })),
+    );
+    const payload = (job.payload ?? {}) as { assetIds?: string[] };
+    const refineIds = new Set(payload.assetIds ?? []);
+    const priorOutputs = await db.sceneOutput.findMany({
+      where: { sceneId: scene.id },
+      orderBy: { createdAt: "desc" },
+    });
+    const workerJobId =
+      priorOutputs
+        .map((o) =>
+          o.meta && typeof o.meta === "object" && "workerJobId" in o.meta
+            ? String((o.meta as { workerJobId?: unknown }).workerJobId ?? "")
+            : "",
+        )
+        .find((id) => id.length > 0) ?? null;
+
     const input: GeneratorInput = {
       sceneId: scene.id,
       kind: scene.kind,
-      assets: await Promise.all(
-        scene.assets.map(async (a) => ({
-          type: a.type,
-          mimeType: a.mimeType,
-          storageKey: a.storageKey,
-          sizeBytes: Number(a.sizeBytes),
-          url: await presignDownload(a.storageKey),
-        })),
-      ),
+      assets: assets.map(({ id, ...rest }) => {
+        void id;
+        return rest;
+      }),
+      refineAssets:
+        job.type === "REFINE_3D"
+          ? assets
+              .filter((a) => refineIds.has(a.id))
+              .map(({ id, ...rest }) => {
+                void id;
+                return rest;
+              })
+          : undefined,
+      workerJobId: workerJobId || null,
     };
 
-    const outputs = await generator.generate(input, {
-      signal,
-      log: (m) => log(m, { jobId: job.id }),
-    });
+    const started = Date.now();
+    const onLog = (m: string) => {
+      log(m, { jobId: job.id });
+      void db.job
+        .update({ where: { id: job.id }, data: { progress: m.slice(0, 240) } })
+        .catch(() => {});
+    };
+    const outputs =
+      job.type === "REFINE_3D"
+        ? generator.refine
+          ? await generator.refine(input, { signal, log: onLog })
+          : (() => {
+              throw new Error(
+                `${generator.name} cannot sharpen a model — use mock or splat`,
+              );
+            })()
+        : await generator.generate(input, { signal, log: onLog });
+    const runtimeMs = Date.now() - started;
 
     if (outputs.length === 0) throw new Error("Generator produced no outputs");
+
+    for (const output of outputs) {
+      output.meta = {
+        ...(output.meta ?? {}),
+        generator: generator.name,
+        fidelity: fidelityFor(generator.name),
+        runtimeMs,
+      };
+    }
 
     await completeJob(job.id, scene.id, outputs);
     log("job succeeded", { jobId: job.id, sceneId: scene.id, outputs: outputs.length });

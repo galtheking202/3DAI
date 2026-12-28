@@ -15,6 +15,10 @@ export type GeneratorInput = {
   sceneId: string;
   kind: SceneKind;
   assets: GeneratorAsset[];
+  /** Extra photos / video for a sharpen pass. */
+  refineAssets?: GeneratorAsset[];
+  /** Worker job id from the previous splat run, when refining. */
+  workerJobId?: string | null;
 };
 
 /** A finished artifact the generator has already uploaded to object storage. */
@@ -46,12 +50,17 @@ export function isPermanentError(err: unknown): boolean {
 
 /**
  * The single seam between the app and whatever actually builds the 3D scene.
- * `MockGenerator` today, `AtlasGenerator` once World Labs Atlas is available —
- * nothing else in the pipeline changes when that swap happens.
+ * Engines are registered in `src/lib/generator/index.ts`; nothing else in the
+ * pipeline changes when a new provider is added.
  */
 export interface Generator3D {
   readonly name: string;
   generate(
+    input: GeneratorInput,
+    ctx: GeneratorContext,
+  ): Promise<GeneratorOutput[]>;
+  /** Optional sharpen pass. Mock and splat implement this. */
+  refine?(
     input: GeneratorInput,
     ctx: GeneratorContext,
   ): Promise<GeneratorOutput[]>;

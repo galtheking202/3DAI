@@ -75,7 +75,9 @@ model Scene {
   status       SceneStatus     @default(DRAFT)
   visibility   SceneVisibility @default(PRIVATE)
   passwordHash String?
-  generator    String? // generation engine: mock | meshy | kiri (null = GENERATOR env default)
+  generator    String? // generation engine id (null = GENERATOR env default)
+  metersPerUnit Float? // real-world metres per model unit; null = uncalibrated
+  scaleCalibration Json? // { p1, p2, realMeters, unit } from the last Apply Scale
   createdAt    DateTime        @default(now())
   updatedAt    DateTime        @updatedAt
 
@@ -111,6 +113,7 @@ enum OutputFormat {
   SPLAT
   SPZ
   SOG
+  PLY
 }
 
 model SceneOutput {
@@ -141,6 +144,7 @@ model ShareLink {
 
 enum JobType {
   GENERATE_3D
+  REFINE_3D
 }
 
 enum JobStatus {
@@ -158,6 +162,8 @@ model Job {
   status     JobStatus @default(PENDING)
   attempts   Int       @default(0)
   error      String?
+  progress   String?
+  payload    Json?
   startedAt  DateTime?
   finishedAt DateTime?
   createdAt  DateTime  @default(now())

@@ -18,6 +18,10 @@ next-env.d.ts
 # prisma
 /prisma/migrations/dev.db*
 
+# python worker
+__pycache__/
+*.pyc
+
 # misc
 *.tsbuildinfo
 .DS_Store

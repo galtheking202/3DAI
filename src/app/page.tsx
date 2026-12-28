@@ -125,9 +125,9 @@ export default async function HomePage() {
         <span className="font-medium text-neutral-900 dark:text-neutral-200">
           Early preview.
         </span>{" "}
-        Capture, the 3D viewer, and share links work today. 3D generation
-        currently runs on a placeholder engine while the reconstruction pipeline
-        is in development.
+        Capture, the 3D viewer, and share links work today. Reconstruction
+        engines can be compared from the scene page; with no provider keys set,
+        generation stays on the safe mock engine.
       </section>
 
       <SiteFooter />

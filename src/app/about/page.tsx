@@ -34,9 +34,9 @@ export default function AboutPage() {
         </p>
         <p>
           3DAI is an independent project, currently in early preview. Capture,
-          the 3D viewer, and share links work today; the 3D reconstruction
-          pipeline is still in development and runs on a placeholder engine for
-          now.
+          the 3D viewer, and share links work today. Reconstruction engines can
+          be selected per scene; with no provider keys configured, generation
+          stays on a placeholder sample so existing deploys keep working.
         </p>
         <p>
           Questions, problems, or feedback:{" "}

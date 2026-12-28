@@ -4,7 +4,7 @@ import { getCurrentUser } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { env } from "@/lib/env";
 import { presignDownload } from "@/lib/storage";
-import type { ViewableOutput } from "@/lib/outputs";
+import { toViewableOutput, type ViewableOutput } from "@/lib/outputs";
 import CopyShareLink from "@/components/CopyShareLink";
 import ModelThumbnail from "@/components/viewer/ModelThumbnail";
 
@@ -33,7 +33,7 @@ export default async function DashboardPage() {
       },
       // Just enough to render a card thumbnail — the scene page presigns the
       // rest when you open it.
-      outputs: { orderBy: { createdAt: "asc" }, take: 1 },
+      outputs: { orderBy: { createdAt: "desc" }, take: 1 },
     },
   });
 
@@ -51,15 +51,16 @@ export default async function DashboardPage() {
     scenes.map(async (scene) => {
       const output = scene.outputs[0];
       if (scene.status !== "READY" || !output) return;
-      thumbnails.set(scene.id, {
-        id: output.id,
-        format: output.format,
-        url: await presignDownload(output.storageKey),
-        sizeBytes:
-          output.meta && typeof output.meta === "object" && "bytes" in output.meta
-            ? Number((output.meta as { bytes: unknown }).bytes) || null
-            : null,
-      });
+      thumbnails.set(
+        scene.id,
+        toViewableOutput({
+          id: output.id,
+          format: output.format,
+          url: await presignDownload(output.storageKey),
+          meta: output.meta,
+          createdAt: output.createdAt,
+        }),
+      );
     }),
   );
 

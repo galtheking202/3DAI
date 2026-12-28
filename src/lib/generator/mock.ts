@@ -1,6 +1,6 @@
 import { env } from "@/lib/env";
 import { outputKey, putObject } from "@/lib/storage";
-import { sampleGlb } from "./sample";
+import { sampleGlb, sharpenedGlb } from "./sample";
 import type {
   Generator3D,
   GeneratorContext,
@@ -56,6 +56,43 @@ export class MockGenerator implements Generator3D {
           sourceAssetCount: input.assets.length,
           bytes: glb.length,
           simulatedMs: ms,
+          fidelity: "placeholder",
+        },
+      },
+    ];
+  }
+
+  async refine(
+    input: GeneratorInput,
+    ctx: GeneratorContext,
+  ): Promise<GeneratorOutput[]> {
+    const extra = input.refineAssets ?? [];
+    ctx.log("aligning new angles");
+    await delay(400, ctx.signal);
+    ctx.log("masking");
+    await delay(400, ctx.signal);
+    ctx.log("fine-tuning");
+    await delay(600, ctx.signal);
+    ctx.log("updating model");
+
+    const glb = sharpenedGlb();
+    const key = outputKey(input.sceneId, "glb");
+    await putObject(key, glb, "model/gltf-binary");
+    ctx.log(`mock: wrote sharpened ${glb.length} bytes to ${key}`);
+
+    return [
+      {
+        format: "GLB",
+        storageKey: key,
+        meta: {
+          generator: "mock",
+          kind: input.kind,
+          bytes: glb.length,
+          fidelity: "placeholder",
+          revision: 1,
+          refine: true,
+          submittedFrames: extra.length,
+          registeredFrames: extra.length,
         },
       },
     ];

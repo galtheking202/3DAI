@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
   FILE_INPUT_ACCEPT,
@@ -59,6 +59,9 @@ export default function AssetUploader({
 }) {
   const router = useRouter();
   const [assets, setAssets] = useState<SceneAsset[]>(initialAssets);
+  useEffect(() => {
+    setAssets(initialAssets);
+  }, [initialAssets]);
   const [pending, setPending] = useState<Pending[]>([]);
   const [dragging, setDragging] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);

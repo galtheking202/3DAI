@@ -3,6 +3,7 @@ import { z } from "zod";
 import { db } from "@/lib/db";
 import { getOwnedScene } from "@/lib/scenes";
 import { assetKey, presignUpload } from "@/lib/storage";
+import { canUploadAssets } from "@/lib/assets";
 import {
   assetTypeForMime,
   maxBytesForType,
@@ -29,7 +30,7 @@ export async function POST(
   const { user, scene } = await getOwnedScene(id);
   if (!user) return NextResponse.json({ error: "Not signed in" }, { status: 401 });
   if (!scene) return NextResponse.json({ error: "Scene not found" }, { status: 404 });
-  if (scene.status !== "DRAFT") {
+  if (!canUploadAssets(scene.status)) {
     return NextResponse.json(
       { error: "Scene is no longer editable" },
       { status: 409 },

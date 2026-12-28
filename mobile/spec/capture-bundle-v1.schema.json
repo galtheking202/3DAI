@@ -1,0 +1,326 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://object-viewer.com/schemas/3dai-capture-v1.json",
+  "title": "3dai-capture v1",
+  "description": "JSON Schema for 3dai-capture v1 manifest.json and poses/transforms.json. Depth and confidence maps are sibling PNG files referenced by path.",
+  "oneOf": [
+    { "$ref": "#/$defs/manifest" },
+    { "$ref": "#/$defs/transforms" }
+  ],
+  "$defs": {
+    "uuid": {
+      "type": "string",
+      "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
+    },
+    "iso8601": {
+      "type": "string",
+      "minLength": 20
+    },
+    "mat4": {
+      "type": "array",
+      "minItems": 4,
+      "maxItems": 4,
+      "items": {
+        "type": "array",
+        "minItems": 4,
+        "maxItems": 4,
+        "items": { "type": "number" }
+      }
+    },
+    "intrinsics": {
+      "type": "object",
+      "required": ["fl_x", "fl_y", "cx", "cy"],
+      "properties": {
+        "fl_x": { "type": "number", "exclusiveMinimum": 0 },
+        "fl_y": { "type": "number", "exclusiveMinimum": 0 },
+        "cx": { "type": "number" },
+        "cy": { "type": "number" },
+        "k1": { "type": "number" },
+        "k2": { "type": "number" }
+      }
+    },
+    "device": {
+      "type": "object",
+      "required": ["model", "osVersion"],
+      "properties": {
+        "model": { "type": "string", "minLength": 1 },
+        "osVersion": { "type": "string", "minLength": 1 },
+        "name": { "type": "string" },
+        "lidar": { "type": "boolean" }
+      },
+      "additionalProperties": true
+    },
+    "rgb": {
+      "type": "object",
+      "required": ["filename", "codec", "width", "height", "fps", "orientationBaked"],
+      "properties": {
+        "filename": { "type": "string", "minLength": 1 },
+        "codec": { "type": "string", "enum": ["hevc", "h264", "unknown"] },
+        "width": { "type": "integer", "minimum": 1 },
+        "height": { "type": "integer", "minimum": 1 },
+        "fps": { "type": "number", "exclusiveMinimum": 0 },
+        "durationS": { "type": "number", "minimum": 0 },
+        "orientationBaked": { "type": "boolean" },
+        "container": { "type": "string", "enum": ["mp4", "mov"] }
+      }
+    },
+    "posesRef": {
+      "type": "object",
+      "required": ["path", "frameCount"],
+      "properties": {
+        "path": { "type": "string", "const": "poses/transforms.json" },
+        "frameCount": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "depthRef": {
+      "type": ["object", "null"],
+      "required": ["pathPattern", "width", "height", "format", "unit", "scale", "frameCount"],
+      "properties": {
+        "pathPattern": { "type": "string", "const": "depth/<index>.png" },
+        "width": { "type": "integer", "minimum": 1 },
+        "height": { "type": "integer", "minimum": 1 },
+        "format": { "type": "string", "const": "png16-mm" },
+        "unit": { "type": "string", "const": "millimetre" },
+        "scale": { "type": "number", "const": 0.001 },
+        "invalidValue": { "type": "integer", "const": 0 },
+        "frameCount": { "type": "integer", "minimum": 0 },
+        "alignedToRgb": { "type": "boolean" }
+      }
+    },
+    "confidenceRef": {
+      "type": ["object", "null"],
+      "required": ["pathPattern", "width", "height", "format", "frameCount"],
+      "properties": {
+        "pathPattern": { "type": "string", "const": "confidence/<index>.png" },
+        "width": { "type": "integer", "minimum": 1 },
+        "height": { "type": "integer", "minimum": 1 },
+        "format": { "type": "string", "const": "png8-levels" },
+        "levels": {
+          "type": "object",
+          "properties": {
+            "0": { "type": "string", "const": "low" },
+            "1": { "type": "string", "const": "medium" },
+            "2": { "type": "string", "const": "high" }
+          }
+        },
+        "frameCount": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "conventions": {
+      "type": "object",
+      "required": [
+        "cameraAxes",
+        "world",
+        "units",
+        "transform",
+        "rgbOrientation",
+        "depthResolution"
+      ],
+      "properties": {
+        "cameraAxes": { "type": "string", "const": "opengl" },
+        "cameraAxesDetail": {
+          "type": "string",
+          "const": "+X right, +Y up, -Z forward"
+        },
+        "world": { "type": "string", "const": "gravity-aligned" },
+        "worldDetail": { "type": "string", "const": "+Y up" },
+        "units": { "type": "string", "const": "metre" },
+        "transform": { "type": "string", "const": "camera-to-world" },
+        "rgbOrientation": { "type": "string", "const": "upright-baked" },
+        "depthResolution": { "type": "string", "const": "native" },
+        "depthUpsampled": { "type": "boolean", "const": false }
+      }
+    },
+    "coverage": {
+      "type": "object",
+      "required": ["bands", "azimuthBins", "ready"],
+      "properties": {
+        "azimuthBins": { "type": "integer", "const": 36 },
+        "ready": { "type": "boolean" },
+        "bands": {
+          "type": "object",
+          "required": ["low", "mid", "high"],
+          "properties": {
+            "low": { "$ref": "#/$defs/bandCoverage" },
+            "mid": { "$ref": "#/$defs/bandCoverage" },
+            "high": { "$ref": "#/$defs/bandCoverage" }
+          }
+        },
+        "missingArcs": {
+          "type": "array",
+          "items": { "type": "string" }
+        }
+      }
+    },
+    "bandCoverage": {
+      "type": "object",
+      "required": ["filledBins", "totalBins", "fraction"],
+      "properties": {
+        "filledBins": { "type": "integer", "minimum": 0, "maximum": 36 },
+        "totalBins": { "type": "integer", "const": 36 },
+        "fraction": { "type": "number", "minimum": 0, "maximum": 1 },
+        "filled": {
+          "type": "array",
+          "minItems": 36,
+          "maxItems": 36,
+          "items": { "type": "boolean" }
+        }
+      }
+    },
+    "sharpen": {
+      "type": "object",
+      "required": ["parentSceneId", "minSharpFrames"],
+      "properties": {
+        "parentSceneId": { "type": "string", "minLength": 1 },
+        "parentCaptureId": { "$ref": "#/$defs/uuid" },
+        "originalDistanceM": { "type": "number", "exclusiveMinimum": 0 },
+        "minSharpFrames": { "type": "integer", "minimum": 10 },
+        "sharpFrameCount": { "type": "integer", "minimum": 0 },
+        "startedAtMediumDistance": { "type": "boolean" },
+        "movedCloser": { "type": "boolean" }
+      }
+    },
+    "manifest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "schema",
+        "version",
+        "captureId",
+        "mode",
+        "sceneKind",
+        "platform",
+        "device",
+        "tracking",
+        "createdAt",
+        "rgb",
+        "poses",
+        "depth",
+        "confidence",
+        "conventions",
+        "coverage"
+      ],
+      "properties": {
+        "schema": { "type": "string", "const": "3dai-capture" },
+        "version": { "type": "integer", "const": 1 },
+        "captureId": { "$ref": "#/$defs/uuid" },
+        "mode": { "type": "string", "enum": ["orbit", "sharpen"] },
+        "parentSceneId": { "type": ["string", "null"] },
+        "sceneKind": { "type": "string", "enum": ["OBJECT", "VEHICLE"] },
+        "platform": { "type": "string", "enum": ["ios", "android"] },
+        "device": { "$ref": "#/$defs/device" },
+        "tracking": {
+          "type": "string",
+          "enum": ["arkit-lidar", "arkit-vio", "arcore", "arcore-depth", "none"]
+        },
+        "createdAt": { "$ref": "#/$defs/iso8601" },
+        "rgb": { "$ref": "#/$defs/rgb" },
+        "poses": { "$ref": "#/$defs/posesRef" },
+        "depth": { "$ref": "#/$defs/depthRef" },
+        "confidence": { "$ref": "#/$defs/confidenceRef" },
+        "imu": {
+          "type": ["object", "null"],
+          "properties": {
+            "path": { "type": "string", "const": "imu/imu.jsonl" },
+            "sampleCount": { "type": "integer", "minimum": 0 }
+          }
+        },
+        "conventions": { "$ref": "#/$defs/conventions" },
+        "coverage": { "$ref": "#/$defs/coverage" },
+        "sharpen": { "$ref": "#/$defs/sharpen" }
+      },
+      "allOf": [
+        {
+          "if": { "properties": { "mode": { "const": "sharpen" } } },
+          "then": {
+            "required": ["parentSceneId", "sharpen"],
+            "properties": {
+              "parentSceneId": { "type": "string", "minLength": 1 }
+            }
+          }
+        }
+      ]
+    },
+    "frame": {
+      "type": "object",
+      "required": [
+        "frameIndex",
+        "timestamp",
+        "videoTime",
+        "transform_matrix",
+        "fl_x",
+        "fl_y",
+        "cx",
+        "cy",
+        "w",
+        "h",
+        "trackingState",
+        "depthScale",
+        "exposureDurationS",
+        "iso",
+        "blurScore",
+        "elevationDeg",
+        "azimuthDeg",
+        "distanceM"
+      ],
+      "properties": {
+        "frameIndex": { "type": "integer", "minimum": 0 },
+        "timestamp": { "type": "number" },
+        "videoTime": { "type": "number", "minimum": 0 },
+        "file_path": { "type": "string" },
+        "transform_matrix": { "$ref": "#/$defs/mat4" },
+        "fl_x": { "type": "number", "exclusiveMinimum": 0 },
+        "fl_y": { "type": "number", "exclusiveMinimum": 0 },
+        "cx": { "type": "number" },
+        "cy": { "type": "number" },
+        "w": { "type": "integer", "minimum": 1 },
+        "h": { "type": "integer", "minimum": 1 },
+        "k1": { "type": "number" },
+        "k2": { "type": "number" },
+        "trackingState": { "type": "string", "enum": ["normal", "limited"] },
+        "depth_path": { "type": ["string", "null"] },
+        "confidence_path": { "type": ["string", "null"] },
+        "depth_w": { "type": "integer", "minimum": 1 },
+        "depth_h": { "type": "integer", "minimum": 1 },
+        "depthScale": { "type": "number", "const": 0.001 },
+        "exposureDurationS": { "type": "number", "minimum": 0 },
+        "iso": { "type": "number", "minimum": 0 },
+        "blurScore": { "type": "number", "minimum": 0 },
+        "elevationDeg": { "type": "number" },
+        "azimuthDeg": { "type": "number" },
+        "distanceM": { "type": "number", "minimum": 0 }
+      }
+    },
+    "transforms": {
+      "type": "object",
+      "required": [
+        "camera_model",
+        "w",
+        "h",
+        "fl_x",
+        "fl_y",
+        "cx",
+        "cy",
+        "frames"
+      ],
+      "properties": {
+        "camera_model": { "type": "string", "enum": ["PINHOLE", "OPENCV"] },
+        "w": { "type": "integer", "minimum": 1 },
+        "h": { "type": "integer", "minimum": 1 },
+        "depth_w": { "type": "integer", "minimum": 1 },
+        "depth_h": { "type": "integer", "minimum": 1 },
+        "fl_x": { "type": "number", "exclusiveMinimum": 0 },
+        "fl_y": { "type": "number", "exclusiveMinimum": 0 },
+        "cx": { "type": "number" },
+        "cy": { "type": "number" },
+        "k1": { "type": "number" },
+        "k2": { "type": "number" },
+        "depthScale": { "type": "number", "const": 0.001 },
+        "frames": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/frame" }
+        }
+      }
+    }
+  }
+}

@@ -1,7 +1,7 @@
 "use client";
 
 import dynamic from "next/dynamic";
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import CopyShareLink from "@/components/CopyShareLink";
 import {
   OUTPUT_LABEL,
@@ -83,9 +83,23 @@ export default function SceneViewer({
     setState({ phase: "loading", progress: 0 });
   }, []);
 
+  // After a sharpen pass the server refresh hands us a new newest output.
+  // Keep the viewer on that revision instead of the stale first-mount id.
+  const newestId = outputs[0]?.id ?? "";
+  useEffect(() => {
+    if (newestId) {
+      setActiveId(newestId);
+      setState({ phase: "loading", progress: 0 });
+    }
+  }, [newestId]);
+
   if (!active) return null;
 
   const comparing = Boolean(compare && compare.id !== active.id);
+  const refined = outputs.find((o) => o.refine);
+  const previous = refined
+    ? outputs.find((o) => o.id !== refined.id)
+    : null;
 
   return (
     <section
@@ -110,6 +124,32 @@ export default function SceneViewer({
             >
               {navigation === "walk" ? "Orbit view" : "Walk view"}
             </button>
+          ) : null}
+          {refined && previous ? (
+            <>
+              <button
+                type="button"
+                onClick={() => select(previous.id)}
+                className={
+                  active.id === previous.id
+                    ? "font-medium text-neutral-900 dark:text-neutral-100"
+                    : "text-neutral-500 hover:text-neutral-900 dark:hover:text-neutral-200"
+                }
+              >
+                Before
+              </button>
+              <button
+                type="button"
+                onClick={() => select(refined.id)}
+                className={
+                  active.id === refined.id
+                    ? "font-medium text-neutral-900 dark:text-neutral-100"
+                    : "text-neutral-500 hover:text-neutral-900 dark:hover:text-neutral-200"
+                }
+              >
+                After
+              </button>
+            </>
           ) : null}
           {outputs.length > 1 ? (
             <button

@@ -28,7 +28,9 @@ RUN pip3 install --no-cache-dir -r /app/requirements.txt
 # Optional: Niantic SPZ / PlayCanvas splat-transform for PLY -> SPZ.
 RUN pip3 install --no-cache-dir spz || true
 
-COPY pipeline.py app.py /app/
+RUN pip3 install --no-cache-dir transformers torchvision timm einops kornia huggingface_hub || true
+
+COPY pipeline.py app.py masking.py colmap_io.py cleanup.py finetune.py /app/
 
 EXPOSE 8080
 CMD ["uvicorn", "app:app", "--host", "0.0.0.0", "--port", "8080"]

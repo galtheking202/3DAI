@@ -246,6 +246,9 @@ presigned asset URLs. Full steps: `workers/splat-worker/README.md`.
    fidelity label: reconstruction vs AI-generated preview.
 5. Open the share link in a private window: orbit still works, download stays
    hidden, password / expiry / revoke still apply.
+6. On a READY mock scene, click **Add photos / video to sharpen**, upload
+   another photo, and confirm the viewer reloads with the sharpened model and
+   Before / After toggles.
 
 `ADS_ENABLED` is the master switch for Google AdSense. With `ADS_ENABLED` +
 `ADS_CLIENT` (your `ca-pub-…` publisher ID) the `adsbygoogle.js` loader is
@@ -386,7 +389,8 @@ Postgres service in the Railway dashboard and swap the host/port of
   thumbnail.
 - **Session ids are `cuid()`**, used directly as the cookie value.
 - **No rate limit on `/api/auth/request`.**
-- **Assets stay locked after the first successful run** (uploads are DRAFT-only);
-  comparison re-runs reuse the original capture. Orphaned storage objects are
-  never collected.
+- **Sharpen needs the original engine to support refine** (`mock` locally,
+  `splat` with a GPU worker). Other engines keep the previous model if a
+  sharpen pass is requested.
+- Orphaned storage objects are never collected.
 - Unit tests live under `npm test`. `npm run lint` uses Next.js ESLint.

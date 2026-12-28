@@ -142,6 +142,7 @@ model ShareLink {
 
 enum JobType {
   GENERATE_3D
+  REFINE_3D
 }
 
 enum JobStatus {
@@ -159,6 +160,8 @@ model Job {
   status     JobStatus @default(PENDING)
   attempts   Int       @default(0)
   error      String?
+  progress   String?
+  payload    Json?
   startedAt  DateTime?
   finishedAt DateTime?
   createdAt  DateTime  @default(now())

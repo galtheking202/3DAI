@@ -1,9 +1,11 @@
 # Splat worker (COLMAP + gsplat)
 
 GPU service that turns a walkthrough video and photos into a Gaussian splat
-(`.spz` / `.ply`) the 3DAI Spark viewer can render. Tailored for vehicles and
-objects: sharp-frame extraction, optional background masks, COLMAP poses,
-gsplat training.
+(`.spz` / `.ply`) the 3DAI Spark viewer can render. The object is the only
+thing modeled: BiRefNet masks, visual-hull tightening, object-only COLMAP
+points, bilateral-grid + pose-opt training, then mask cleanup and ground-plane
+clipping. Job state is persisted so a later sharpen pass can register new
+frames without redoing the full reconstruction.
 
 Licences: COLMAP (BSD), gsplat (Apache-2.0). Do not substitute Inria 3DGS or
 FastGS — those are non-commercial.
@@ -14,7 +16,8 @@ FastGS — those are non-commercial.
 | --- | --- | --- |
 | `GET` | `/health` | Liveness |
 | `POST` | `/v1/jobs` | `{ sceneId, kind, assets: [{ type, mimeType, url }] }` |
-| `GET` | `/v1/jobs/{id}` | `{ status, progress, error, outputs }` |
+| `POST` | `/v1/jobs/{id}/refine` | Extra photos / video to sharpen an existing job |
+| `GET` | `/v1/jobs/{id}` | `{ status, progress, error, outputs, stats }` |
 | `GET` | `/v1/jobs/{id}/files/{name}` | Download `.spz` / `.ply` |
 
 Send `Authorization: Bearer $SPLAT_WORKER_SECRET` when the secret is set.

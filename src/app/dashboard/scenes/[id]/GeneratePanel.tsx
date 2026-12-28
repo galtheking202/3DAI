@@ -49,6 +49,10 @@ export default function GeneratePanel({
   const timer = useRef<ReturnType<typeof setInterval> | null>(null);
   const selected = engines.find((e) => e.id === engine) ?? engines[0];
 
+  useEffect(() => {
+    setState(initialState);
+  }, [initialState]);
+
   const stopPolling = useCallback(() => {
     if (timer.current) {
       clearInterval(timer.current);
@@ -166,9 +170,11 @@ export default function GeneratePanel({
       <Wrap>
         <p className="flex items-center gap-2 text-sm text-neutral-700 dark:text-neutral-300">
           <Spinner />
-          {state.status === "QUEUED"
-            ? "Queued — waiting for a worker…"
-            : "Processing…"}
+          {state.job?.type === "REFINE_3D"
+            ? state.job.progress || "Sharpening…"
+            : state.status === "QUEUED"
+              ? "Queued — waiting for a worker…"
+              : "Processing…"}
           {attempt > 1 ? (
             <span className="text-xs text-neutral-400">attempt {attempt}</span>
           ) : null}

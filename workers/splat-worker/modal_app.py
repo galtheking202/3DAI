@@ -22,6 +22,7 @@ image = (
 
 app = modal.App("3dai-splat-worker")
 secret = modal.Secret.from_name("3dai-splat-worker", required_keys=["SPLAT_WORKER_SECRET"])
+volume = modal.Volume.from_name("3dai-splat-state", create_if_missing=True)
 
 
 @app.function(
@@ -29,6 +30,7 @@ secret = modal.Secret.from_name("3dai-splat-worker", required_keys=["SPLAT_WORKE
     gpu="L40S",
     timeout=60 * 60,
     secrets=[secret],
+    volumes={"/data": volume},
     scaledown_window=60,
 )
 @modal.asgi_app()

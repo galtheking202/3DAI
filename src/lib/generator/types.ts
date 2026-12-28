@@ -15,6 +15,10 @@ export type GeneratorInput = {
   sceneId: string;
   kind: SceneKind;
   assets: GeneratorAsset[];
+  /** Extra photos / video for a sharpen pass. */
+  refineAssets?: GeneratorAsset[];
+  /** Worker job id from the previous splat run, when refining. */
+  workerJobId?: string | null;
 };
 
 /** A finished artifact the generator has already uploaded to object storage. */
@@ -52,6 +56,11 @@ export function isPermanentError(err: unknown): boolean {
 export interface Generator3D {
   readonly name: string;
   generate(
+    input: GeneratorInput,
+    ctx: GeneratorContext,
+  ): Promise<GeneratorOutput[]>;
+  /** Optional sharpen pass. Mock and splat implement this. */
+  refine?(
     input: GeneratorInput,
     ctx: GeneratorContext,
   ): Promise<GeneratorOutput[]>;

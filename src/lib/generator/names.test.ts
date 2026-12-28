@@ -70,6 +70,17 @@ describe("output formats", () => {
     assert.equal(parsed.fidelity, "generative");
     assert.equal(parsed.runtimeMs, 4500);
   });
+
+  it("parses sharpen revision metadata", () => {
+    const parsed = parseOutputMeta({
+      refine: true,
+      revision: 2,
+      warning: "Only 3 of 10 new frames aligned.",
+    });
+    assert.equal(parsed.refine, true);
+    assert.equal(parsed.revision, 2);
+    assert.equal(parsed.warning, "Only 3 of 10 new frames aligned.");
+  });
 });
 
 describe("KIRI zip extraction", () => {

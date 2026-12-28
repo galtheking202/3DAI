@@ -18,6 +18,10 @@ type WorkerJob = {
   progress?: string;
   error?: string;
   outputs?: { format: "SPZ" | "PLY" | "GLB"; url: string; bytes?: number }[];
+  stats?: { submittedFrames?: number; registeredFrames?: number };
+  warning?: string | null;
+  revision?: number;
+  parentId?: string;
 };
 
 /**
@@ -84,8 +88,59 @@ export class SplatGenerator implements Generator3D {
       throw new Error("splat worker succeeded but returned no outputs");
     }
 
+    return this.storeOutputs(input, created.id, done, ctx, false);
+  }
+
+  async refine(
+    input: GeneratorInput,
+    ctx: GeneratorContext,
+  ): Promise<GeneratorOutput[]> {
+    this.headers();
+    const extra = input.refineAssets ?? [];
+    if (extra.length === 0) {
+      throw new PermanentError("Add at least one photo or video to sharpen");
+    }
+    if (!input.workerJobId) {
+      throw new PermanentError(
+        "This model has no saved splat-worker state — generate it with the splat engine first",
+      );
+    }
+
+    ctx.log(`splat: refining worker job ${input.workerJobId}`);
+    const created = await fetchJson<WorkerJob>(
+      `${this.base()}/v1/jobs/${input.workerJobId}/refine`,
+      {
+        method: "POST",
+        headers: this.headers(),
+        body: JSON.stringify({
+          assets: extra.map((a) => ({
+            type: a.type,
+            mimeType: a.mimeType,
+            url: a.url,
+            sizeBytes: a.sizeBytes,
+          })),
+        }),
+      },
+      ctx.signal,
+      "splat-worker",
+    );
+    if (!created.id) throw new Error("splat worker returned no refine job id");
+    const done = await this.poll(created.id, ctx);
+    if (!done.outputs || done.outputs.length === 0) {
+      throw new Error("splat worker refine succeeded but returned no outputs");
+    }
+    return this.storeOutputs(input, input.workerJobId, done, ctx, true);
+  }
+
+  private async storeOutputs(
+    input: GeneratorInput,
+    workerJobId: string,
+    done: WorkerJob,
+    ctx: GeneratorContext,
+    refined: boolean,
+  ): Promise<GeneratorOutput[]> {
     const outputs: GeneratorOutput[] = [];
-    for (const item of done.outputs) {
+    for (const item of done.outputs ?? []) {
       if (ctx.signal.aborted) throw abortError();
       ctx.log(`splat: downloading ${item.format}`);
       const buf = await fetchBuffer(
@@ -104,9 +159,14 @@ export class SplatGenerator implements Generator3D {
         meta: {
           generator: "splat",
           fidelity: "reconstruction",
-          workerJobId: created.id,
+          workerJobId,
           kind: input.kind,
           bytes: buf.length,
+          refine: refined,
+          revision: done.revision ?? (refined ? 1 : 0),
+          submittedFrames: done.stats?.submittedFrames,
+          registeredFrames: done.stats?.registeredFrames,
+          warning: done.warning ?? undefined,
         },
       });
     }

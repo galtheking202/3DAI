@@ -70,12 +70,23 @@ export type ParsedOutputMeta = {
   generator: string | null;
   fidelity: EngineFidelity | null;
   runtimeMs: number | null;
+  refine: boolean;
+  revision: number | null;
+  warning: string | null;
 };
 
 /** Pull viewer-facing fields out of SceneOutput.meta. */
 export function parseOutputMeta(meta: unknown): ParsedOutputMeta {
   if (!meta || typeof meta !== "object") {
-    return { bytes: null, generator: null, fidelity: null, runtimeMs: null };
+    return {
+      bytes: null,
+      generator: null,
+      fidelity: null,
+      runtimeMs: null,
+      refine: false,
+      revision: null,
+      warning: null,
+    };
   }
   const m = meta as Record<string, unknown>;
   const fidelity =
@@ -93,6 +104,9 @@ export function parseOutputMeta(meta: unknown): ParsedOutputMeta {
       typeof m.runtimeMs === "number"
         ? m.runtimeMs
         : Number(m.runtimeMs) || null,
+    refine: m.refine === true,
+    revision: typeof m.revision === "number" ? m.revision : null,
+    warning: typeof m.warning === "string" ? m.warning : null,
   };
 }
 
@@ -137,6 +151,9 @@ export type ViewableOutput = {
   fidelity?: EngineFidelity | null;
   runtimeMs?: number | null;
   createdAt?: string | null;
+  refine?: boolean;
+  revision?: number | null;
+  warning?: string | null;
 };
 
 export function toViewableOutput(row: {
@@ -159,5 +176,8 @@ export function toViewableOutput(row: {
       row.createdAt instanceof Date
         ? row.createdAt.toISOString()
         : (row.createdAt ?? null),
+    refine: parsed.refine,
+    revision: parsed.revision,
+    warning: parsed.warning,
   };
 }

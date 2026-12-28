@@ -10,6 +10,7 @@ import { env } from "@/lib/env";
 import { listEngines } from "@/lib/generator/registry";
 import AssetUploader from "./AssetUploader";
 import GeneratePanel from "./GeneratePanel";
+import SharpenPanel from "./SharpenPanel";
 import SceneViewer from "@/components/viewer/SceneViewer";
 
 const KIND_LABEL: Record<string, string> = {
@@ -119,6 +120,10 @@ export default async function ScenePage({
         defaultGenerator={env.GENERATOR}
         engines={engines}
       />
+
+      {scene.status === "READY" || genState.job?.type === "REFINE_3D" ? (
+        <SharpenPanel sceneId={scene.id} initialState={genState} />
+      ) : null}
     </main>
   );
 }

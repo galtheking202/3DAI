@@ -15,7 +15,7 @@
     "start:web": "prisma migrate deploy && HOSTNAME=0.0.0.0 node .next/standalone/server.js",
     "lint": "next lint",
     "typecheck": "tsc --noEmit",
-    "test": "node --import tsx --test src/lib/generator/names.test.ts",
+    "test": "node --import tsx --test src/lib/generator/names.test.ts && python3 workers/splat-worker/test_masking.py",
     "db:migrate": "prisma migrate dev",
     "db:deploy": "prisma migrate deploy",
     "db:generate": "prisma generate",

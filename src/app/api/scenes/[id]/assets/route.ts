@@ -2,8 +2,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
 import { db } from "@/lib/db";
 import { getOwnedScene, serializeAsset } from "@/lib/scenes";
-import { headObject, keyBelongsToScene, deleteObject } from "@/lib/storage";
-import { assetTypeForMime, maxBytesForType, MAX_ASSETS_PER_SCENE } from "@/lib/upload";
+import { confirmSceneAsset } from "@/lib/assets";
 
 export const runtime = "nodejs";
 
@@ -43,61 +42,18 @@ export async function POST(
   const { user, scene } = await getOwnedScene(id);
   if (!user) return NextResponse.json({ error: "Not signed in" }, { status: 401 });
   if (!scene) return NextResponse.json({ error: "Scene not found" }, { status: 404 });
-  if (scene.status !== "DRAFT") {
-    return NextResponse.json({ error: "Scene is no longer editable" }, { status: 409 });
-  }
-
   const body = await req.json().catch(() => null);
   const parsed = schema.safeParse(body);
   if (!parsed.success) {
     return NextResponse.json({ error: "Invalid request" }, { status: 400 });
   }
-  const { key, contentType } = parsed.data;
 
-  if (!keyBelongsToScene(key, scene.id)) {
-    return NextResponse.json({ error: "Key does not belong to this scene" }, { status: 400 });
-  }
-
-  // Idempotent: a retried confirm for the same object returns the existing row.
-  const existing = await db.asset.findFirst({ where: { sceneId: scene.id, storageKey: key } });
-  if (existing) return NextResponse.json({ asset: serializeAsset(existing) });
-
-  const head = await headObject(key);
-  if (!head) {
-    return NextResponse.json({ error: "Upload not found in storage" }, { status: 409 });
-  }
-
-  const mimeType = head.contentType ?? contentType;
-  const type = assetTypeForMime(mimeType);
-  if (!type) {
-    await deleteObject(key);
-    return NextResponse.json({ error: "Unsupported file type" }, { status: 415 });
-  }
-  if (head.sizeBytes <= 0 || head.sizeBytes > maxBytesForType(type)) {
-    await deleteObject(key);
-    return NextResponse.json({ error: "File is empty or too large" }, { status: 413 });
-  }
-
-  // Count guard again — the presign check is advisory and can race parallel uploads.
-  const count = await db.asset.count({ where: { sceneId: scene.id } });
-  if (count >= MAX_ASSETS_PER_SCENE) {
-    await deleteObject(key);
-    return NextResponse.json(
-      { error: `A scene can hold at most ${MAX_ASSETS_PER_SCENE} files` },
-      { status: 409 },
-    );
-  }
-
-  const asset = await db.asset.create({
-    data: {
-      sceneId: scene.id,
-      type,
-      storageKey: key,
-      mimeType,
-      sizeBytes: BigInt(head.sizeBytes),
-      position: count,
-    },
+  const result = await confirmSceneAsset(scene, {
+    key: parsed.data.key,
+    contentType: parsed.data.contentType,
   });
-
-  return NextResponse.json({ asset: serializeAsset(asset) }, { status: 201 });
+  if (!result.ok) {
+    return NextResponse.json({ error: result.error }, { status: result.code });
+  }
+  return NextResponse.json({ asset: result.value }, { status: 201 });
 }
